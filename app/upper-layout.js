@@ -1,3 +1,4 @@
+import {scorePanel} from './panel-geometry.js';
 import {textRegion} from './region-text.js';
 import {validDate} from './domain.js';
 import {cropRegion,components,rectify,normalizeScore} from './vision.js';
@@ -38,14 +39,14 @@ export function upperDate(text){
 }
 const letters='\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}ー';
 function cleanText(text){return text.trim().replace(new RegExp(`(?<=[${letters}])\\s+(?=[${letters}])`,'gu'),'');}
-function cleanUpperText(data){
+export function cleanUpperText(data){
  const text=cleanText(data.text);
  // Rule fragments and punctuation from the frame are not names.
  if(!/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}A-Za-z0-9]/u.test(text)||/^[|_»\\\"^]/.test(text)||/[|_=]/.test(text))return '';
  const lines=(data.blocks||[]).flatMap(b=>(b.paragraphs||[]).flatMap(p=>p.lines||[]));
  if(lines.length!==1)return text;
  const words=lines[0].words||[];let out='';let previous=null;
- for(const word of words){const value=word.text?.trim();if(!value)continue;const cjk=/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]/u,gap=previous?word.bbox.x0-previous.bbox.x1:0,h=word.bbox.y1-word.bbox.y0;
+ for(const word of words){const value=word.text?.trim();if(!value)continue;const cjk=/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]/u,gap=previous?word.bbox.x0-previous.bbox.x1:0,h=Math.max(word.bbox.y1-word.bbox.y0,lines[0].rowAttributes?.rowHeight||0);
  const join=previous&&((cjk.test(out.at(-1))&&cjk.test(value[0]))||(cjk.test(out.at(-1))&&/^[A-Za-z0-9]/.test(value)&&gap<h*.35));
  out+=(out&&!join?' ':'')+value;previous=word;
  }
@@ -53,12 +54,12 @@ function cleanUpperText(data){
 }
 function choose(items,min=40,single=75){
  const groups=new Map();for(const item of items.filter(i=>i.value&&i.confidence>=25)){const group=groups.get(item.value)||[];group.push(item);groups.set(item.value,group);}
- const ranked=[...groups].map(([value,list])=>({value,count:list.length,confidence:list.reduce((n,i)=>n+i.confidence,0)/list.length})).filter(i=>i.confidence>=min&&(i.count>=2||i.confidence>=single)).sort((a,b)=>b.count-a.count||b.confidence-a.confidence);
+ const ranked=[...groups].map(([value,list])=>({value,count:list.length,confidence:list.reduce((n,i)=>n+i.confidence,0)/list.length,weight:list.reduce((n,i)=>n+(i.weight||1),0)})).filter(i=>i.confidence>=min&&(i.count>=2||i.confidence>=single)).sort((a,b)=>b.weight-a.weight||b.confidence-a.confidence);
  return ranked[0]?.value||'';
 }
-export async function readUpperScreen(worker,image,encode,progress=()=>{},check=()=>{},bonusDetected=false){
+export async function readUpperScreen(worker,image,encode,progress=()=>{},check=()=>{},bonusDetected=false,aligned=false){
  const anchors=[80,120,160,200].map(c=>findLargeScore(image,c)).filter(Boolean).sort((a,b)=>b.rank-a.rank);
- const anchor=anchors[0];if(!anchor)return null;
+ const anchor=anchors[0];if(!anchor)return null;if(aligned)anchor.slope=0;
  const recognize=async(pixels,mode='7',whitelist='')=>{
   await worker.setParameters({tessedit_pageseg_mode:mode,tessedit_char_whitelist:whitelist,user_defined_dpi:'150',tessedit_enable_doc_dict:'0',classify_enable_learning:'0'});
   const {data}=await worker.recognize(await encode(pixels),{},{text:true,blocks:true});check();return data;
@@ -92,8 +93,18 @@ export async function readUpperScreen(worker,image,encode,progress=()=>{},check=
   }
  }
  if(family==='heart'){const wide=anchorCrop(image,anchor,[1.2,1.05,1.2,.65]);for(const cutoff of [60,80,160,200]){const data=await recognize(cropRegion(wide,[0,0,1,1],cutoff,20,0),'11');results.date.push({value:upperDate(data.text),confidence:data.confidence,source:`wide/${cutoff}`,text:data.text});}}
+ let panel=null,alignedResult=null;
+ if(!aligned){
+  panel=scorePanel(image,anchor);
+  if(panel){
+   progress('採点欄の傾きを補正して読み直し中');
+   const corrected=rectify(image,panel.corners,1600,family==='gold'?1000:900);
+   alignedResult=await readUpperScreen(worker,corrected,encode,progress,check,true,true);
+   if(alignedResult?.layout===(family==='gold'?'gold-bonus':'heart-bonus'))for(const field of ['score','title','artist','date'])results[field].push(...alignedResult.diagnostics.results[field].map(item=>({...item,source:'panel/'+item.source,weight:1+.5*Math.max(0,Math.min(1,(Math.min(panel.topLine.coverage,panel.bottom.coverage,panel.l.coverage,panel.r.coverage)-.6)/.4))})));
+  }
+ }
  const values=Object.fromEntries(Object.entries(results).map(([k,v])=>[k,choose(v,k==='score'||k==='title'?30:40,k==='score'?30:75)]));
  // New templates remain review-only while tested on a small set of supplied examples.
  // Unreadable dates are never completed from the current date, neighboring photos, or a song dictionary.
- return {...values,unknown:true,supported:true,reviewLayout:true,layout:family==='gold'?'gold-bonus':'heart-bonus',parserVersion:'photo-0.5',evidence:{score:false,title:false,artist:false,date:false},diagnostics:{anchor,modeReads,results}};
+ return {...values,unknown:true,supported:true,reviewLayout:true,layout:family==='gold'?'gold-bonus':'heart-bonus',parserVersion:'photo-0.6',evidence:{score:false,title:false,artist:false,date:false},diagnostics:{anchor,modeReads,results,panel}};
 }
