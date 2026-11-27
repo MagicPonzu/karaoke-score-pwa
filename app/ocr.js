@@ -1,6 +1,4 @@
-import {extract} from './parser.js';
-import {detectScreen,rectify} from './vision.js';
-import {readScreen} from './screen-ocr.js';
+import {readPhoto} from './screen-ocr.js';
 export async function recognize(file,signal,onProgress,onDecoded=()=>{}) {
  let worker,objectURL,timeout,finished=false;
  const cancelled=()=>{if(signal.aborted||finished){worker?.terminate().catch(()=>{});throw new DOMException('中止しました','AbortError');}};
@@ -15,12 +13,10 @@ export async function recognize(file,signal,onProgress,onDecoded=()=>{}) {
  const task=(async()=>{
  const base=new URL('./vendor/',location.href).href;
  worker=await Tesseract.createWorker(['jpn','eng'],1,{workerPath:base+'worker.min.js',corePath:base+'core/',langPath:base+'lang/',workerBlobURL:false,cacheMethod:'none',logger:m=>onProgress(m.status)});cancelled();
- const pixels=context.getImageData(0,0,canvas.width,canvas.height),corners=detectScreen(pixels);
- let values;
- if(corners){const encode=im=>{const c=document.createElement('canvas');c.width=im.width;c.height=im.height;c.getContext('2d').putImageData(new ImageData(im.data,im.width,im.height),0,0);return c;};values=await readScreen(worker,rectify(pixels,corners),encode,onProgress,cancelled);}
- else{await worker.setParameters({tessedit_pageseg_mode:'11'});const {data}=await worker.recognize(canvas,{}, {text:true,blocks:true});values=extract(data,canvas.width,canvas.height);}
+ const pixels=context.getImageData(0,0,canvas.width,canvas.height);const encode=im=>{const c=document.createElement('canvas');c.width=im.width;c.height=im.height;c.getContext('2d').putImageData(new ImageData(im.data,im.width,im.height),0,0);return c;};
+ const values=await readPhoto(worker,pixels,encode,onProgress,cancelled);
  cancelled();return {...values,sourceHash:hash,elapsedMs:Math.round(performance.now()-started)};
  })();
- return await Promise.race([task,new Promise((resolve,reject)=>{timeout=setTimeout(()=>{finished=true;stop();resolve({title:'',artist:'',date:'',score:'',unknown:true,sourceHash:hash,parserVersion:'experimental-0.1',elapsedMs:Math.round(performance.now()-started),timedOut:true});},Math.max(1,30000-(performance.now()-started)));signal.addEventListener('abort',()=>reject(new DOMException('中止しました','AbortError')),{once:true});})]);
+ return await Promise.race([task,new Promise((resolve,reject)=>{timeout=setTimeout(()=>{finished=true;stop();resolve({title:'',artist:'',date:'',score:'',unknown:true,sourceHash:hash,parserVersion:'photo-0.4',elapsedMs:Math.round(performance.now()-started),timedOut:true});},Math.max(1,30000-(performance.now()-started)));signal.addEventListener('abort',()=>reject(new DOMException('中止しました','AbortError')),{once:true});})]);
  } finally {finished=true;clearTimeout(timeout);signal.removeEventListener('abort',stop);stop();if(objectURL)URL.revokeObjectURL(objectURL);}
 }
