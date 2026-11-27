@@ -1,2 +1,9 @@
-# karaoke-score-pwa
-Offline karaoke score PWA. Application assets only; no photographs or personal records.
+# うたの記録 — 実機検証版
+
+写真の文字読み取りと歌唱記録を端末内で処理するPWAです。iPhone実機での検証は進行中です。
+
+この公開リポジトリにはアプリ本体と配信用OCR資材を生成するソース・固定依存・配信設定だけを含めます。写真、個人の記録、バックアップ、個人用設計文書は含めません。外部AI API、広告、解析、自動送信は使用しません。
+
+開発: `npm ci --omit=dev --ignore-scripts` → `npm run build`。公開対象は生成した`dist/`だけです。第三者ライセンスは生成物の`licenses/`に含まれます。
+
+初回の約34 MiBの取得後にオフライン準備を確認してください。端末内データの保持保証はなく、手動JSONバックアップをご利用ください。
