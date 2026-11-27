@@ -16,6 +16,8 @@ import { recordInputErrors } from "./form-fields.js";
 import { readBackup, backupRequired, attemptRestore } from "./backups.js";
 import { createBackupDownload } from "./backup-export.js";
 import { mountStorageControls } from "./storage-view.js";
+import { mountSongSuggestions } from "./song-suggestions.js";
+import { mergeRecords, attemptAppend } from "./record-import.js";
 import { APP_VERSION, APP_BUILD } from "./version.js";
 const root = document.querySelector("#app"),
   notice = document.querySelector("#notice"),
@@ -78,7 +80,7 @@ async function leave() {
     dirty &&
     !confirm(
       restorePayload
-        ? "復元を中止して別の画面へ移動しますか？"
+        ? "ファイルの取り込みを中止して別の画面へ移動しますか？"
         : "未保存の編集を破棄しますか？",
     )
   )
@@ -612,22 +614,14 @@ function edit(id, origin = null) {
     fieldErrors[name] = message;
     form.append(el("label", title, { htmlFor: name }), input, message);
   }
-  const candidates = el("select", null, { id: "candidate" });
-  candidates.append(el("option", "既存の曲から選ぶ", { value: "" }));
-  state.songs.forEach((s) =>
-    candidates.append(
-      el("option", `${s.title} / ${s.artist}`, { value: s.id }),
-    ),
-  );
-  candidates.onchange = () => {
-    const s = state.songs.find((s) => s.id === candidates.value);
-    if (s) {
-      fields.title.value = s.title;
-      fields.artist.value = s.artist;
+  mountSongSuggestions({
+    title: fields.title,
+    artist: fields.artist,
+    songs: state.songs,
+    onChange: () => {
       dirty = true;
-    }
-  };
-  form.append(el("label", "入力補助", { htmlFor: "candidate" }), candidates);
+    },
+  });
   if (p?.dateCandidate)
     form.append(
       el("p", `写真の表示：${p.dateCandidate}（年を補ってください）`),
@@ -873,6 +867,33 @@ function settingsView() {
     file,
     restoreError,
   );
+  const appendFile = el("input", null, {
+    type: "file",
+    accept: ".json,application/json",
+    id: "append-records",
+  });
+  const appendError = el("p", "", {
+    role: "alert",
+    className: "error",
+    tabIndex: -1,
+  });
+  appendFile.onchange = () => {
+    appendError.textContent = "";
+    restore(appendFile.files[0], "append").catch((error) => {
+      appendError.textContent = error.message;
+      appendError.focus();
+    });
+  };
+  root.append(
+    el("h2", "記録ファイルを追加"),
+    el(
+      "p",
+      "現在の記録を残して、過去の記録や別の端末のJSONファイルを追加できます。",
+    ),
+    el("label", "記録を追加する（JSON）", { htmlFor: "append-records" }),
+    appendFile,
+    appendError,
+  );
   const disposeStorage = mountStorageControls(root, updates);
   viewCleanup = () => {
     disposeUpdates();
@@ -910,13 +931,103 @@ async function exportData(after = settingsView) {
   );
   after();
 }
-async function restore(file) {
+async function restore(file, mode = "replace") {
   if (!file) return;
   const request = ++restoreRequest;
   const payload = await readBackup(file);
   if (request !== restoreRequest) return;
   restorePayload = payload;
-  await showRestoreReview(payload);
+  if (mode === "append") await showAppendReview(payload);
+  else await showRestoreReview(payload);
+}
+async function showAppendReview(payload, current = null, message = "") {
+  const latest = current || (await read());
+  if (restorePayload !== payload) return;
+  state = latest;
+  const merged = mergeRecords(state, payload.data);
+  heading("追加する記録を確認");
+  dirty = true;
+  root.append(
+    el("p", "ファイル：" + payload.name),
+    el(
+      "p",
+      "作成日時：" + new Date(payload.exportedAt).toLocaleString("ja-JP"),
+    ),
+    el(
+      "p",
+      `現在${state.performances.length}件に${merged.added}件を追加します。追加後は${merged.data.performances.length}件です。`,
+    ),
+    el(
+      "p",
+      `すでに取り込んだ同じ記録は${merged.skipped}件です。同じ識別情報の記録は現在の編集を優先し、上書きしません。`,
+    ),
+  );
+  if (merged.orderGroups)
+    root.append(
+      el(
+        "p",
+        `${merged.orderGroups}曲で既存記録と歌った日が重なります。追加後に「要確認」から同日の順番を確認してください。`,
+      ),
+    );
+  if (merged.duplicates)
+    root.append(
+      el(
+        "p",
+        `${merged.duplicates}件は曲名・日付・点数が既存記録と同じです。追加後に重複の可能性を確認してください。`,
+      ),
+    );
+  if (message)
+    root.append(el("p", message, { role: "alert", className: "error" }));
+  const errorBox = el("p", "", {
+    role: "alert",
+    className: "error",
+    tabIndex: -1,
+  });
+  const plan = { revision: state.dataRevision, ...merged };
+  root.append(
+    button("追加をキャンセル", () => {
+      restorePayload = null;
+      restoreRequest++;
+      dirty = false;
+      settingsView();
+    }),
+    errorBox,
+    button(
+      "この内容で記録を追加",
+      async () => {
+        saving = true;
+        let result;
+        try {
+          result = await attemptAppend(plan, { read, write });
+        } finally {
+          saving = false;
+        }
+        if (result.status === "changed") {
+          await showAppendReview(
+            payload,
+            result.current,
+            "別の画面で記録が変わったため、まだ追加していません。最新の件数を確認してください。",
+          );
+          return;
+        }
+        state = result.state;
+        restorePayload = null;
+        dirty = false;
+        lastExport = null;
+        say(
+          result.status === "unchanged"
+            ? "このファイルの記録はすでに取り込まれています。"
+            : `${merged.added}件の記録を追加しました。`,
+        );
+        render();
+      },
+      "primary",
+      (error) => {
+        errorBox.textContent = error.message;
+        errorBox.focus();
+      },
+    ),
+  );
 }
 async function showRestoreReview(payload, current = null, message = "") {
   const latest = current || (await read());

@@ -299,3 +299,26 @@ a.download-link {
   border-radius: 0.6rem;
   text-decoration: underline;
 }
+
+.song-suggestions {
+  margin-block: 0 1rem;
+}
+.song-suggestions p {
+  margin-block: 0.25rem;
+}
+.song-suggestions [role="listbox"] {
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  padding: 0.35rem;
+}
+.song-suggestions [role="option"] {
+  display: block;
+  width: 100%;
+  text-align: left;
+  margin-block: 0.3rem;
+  overflow-wrap: anywhere;
+}
+.song-suggestions [aria-selected="true"] {
+  outline: 3px solid var(--blue);
+  outline-offset: 0;
+}
