@@ -1,3 +1,4 @@
+import {readUpperScreen} from './upper-layout.js';
 import {cropRegion,normalizeScore,colorRegion,detectScreen,rectify} from './vision.js';
 import {textRegion} from './region-text.js';
 import {validDate} from './domain.js';
@@ -53,10 +54,11 @@ export async function readLegacyScreen(worker,image,encode,progress=()=>{},check
 
 export async function readPhoto(worker,image,encode,progress=()=>{},check=()=>{}){
  const blue=detectScreen(image,'blue');let legacy;
- if(blue){legacy=await readLegacyScreen(worker,rectify(image,blue),encode,progress,check);check();if(legacy.unsupportedLayout)return legacy;if(!legacy.unknown)return {...legacy,parserVersion:'photo-0.4',path:'blue'};}
+ if(blue){legacy=await readLegacyScreen(worker,rectify(image,blue),encode,progress,check);check();if(legacy.unsupportedLayout)return await readUpperScreen(worker,image,encode,progress,check,true)||legacy;if(!legacy.unknown)return {...legacy,parserVersion:'photo-0.4',path:'blue'};}
  const colored=detectScreen(image);if(!colored)return legacy||{title:'',artist:'',date:'',score:'',unknown:true,parserVersion:'photo-0.4'};
- const modern=await readScreen(worker,rectify(image,colored),encode,progress,check);check();const evidence={},values={};let conflict=false;
+ const modern=await readScreen(worker,rectify(image,colored),encode,progress,check);check();if(modern.unsupportedLayout)return await readUpperScreen(worker,image,encode,progress,check,true)||modern;const evidence={},values={};let conflict=false;
  for(const field of ['date','title','artist','score']){const oldOK=legacy?.evidence?.[field]===true,newOK=modern.evidence?.[field]===true;const differs=field!=='date'&&oldOK&&newOK&&legacy[field]!==modern[field];conflict ||=differs;evidence[field]=(oldOK||newOK)&&!differs;values[field]=field==='date'&&newOK?modern[field]:oldOK&&(!/[_|]/.test(legacy[field])||/[_|]/.test(modern[field]))?legacy[field]:newOK?modern[field]:modern[field]||legacy?.[field]||'';}
- if([values.title,values.artist].some(v=>/^(前回|前々回|最高|全国平均|ゲスト|分析レポート)$/.test(v)||/さん\s*$/.test(v)))return {title:'',artist:'',date:'',score:'',unknown:true,unsupportedLayout:true,parserVersion:'photo-0.4'};
+ if([values.title,values.artist].some(v=>/^(前回|前々回|最高|全国平均|ゲスト|分析レポート)$/.test(v)||/さん\s*$/.test(v))){const upper=await readUpperScreen(worker,image,encode,progress,check);return upper||{title:'',artist:'',date:'',score:'',unknown:true,unsupportedLayout:true,parserVersion:'photo-0.4'};}
+ if(conflict||!Object.values(evidence).every(Boolean)){const upper=await readUpperScreen(worker,image,encode,progress,check);if(upper)return upper;}
  return {...values,unknown:conflict||!Object.values(evidence).every(Boolean),parserVersion:'photo-0.4',path:'combined',evidence,diagnostics:{legacy,modern}};
 }
