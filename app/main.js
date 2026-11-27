@@ -4,7 +4,6 @@ import {
   reorder,
   compact,
   backup,
-  validateBackup,
   reasons,
 } from "./domain.js";
 import { read, write } from "./store.js";
@@ -14,7 +13,10 @@ import { el, button as actionButton, section } from "./ui.js";
 import { createUpdates, createReloadGuard } from "./updates.js";
 import { mountUpdateControls } from "./updates-view.js";
 import { recordInputErrors } from "./form-fields.js";
-import { APP_VERSION } from "./version.js";
+import { readBackup, backupRequired, attemptRestore } from "./backups.js";
+import { createBackupDownload } from "./backup-export.js";
+import { mountStorageControls } from "./storage-view.js";
+import { APP_VERSION, APP_BUILD } from "./version.js";
 const root = document.querySelector("#app"),
   notice = document.querySelector("#notice"),
   prep = document.querySelector("#preparation");
@@ -39,8 +41,10 @@ const button = (
   cls = "",
   onError = (error) => say(error.message),
 ) => actionButton(text, action, cls, onError);
-const updates = createUpdates();
+const updates = createUpdates({ build: APP_BUILD });
 let photoOptionsOpen = false;
+let restorePayload = null,
+  restoreRequest = 0;
 let viewCleanup = null,
   listScroll = 0,
   listFocusId = null,
@@ -70,10 +74,20 @@ async function leave() {
     controller?.abort();
     busy = false;
   }
-  if (dirty && !confirm("未保存の編集を破棄しますか？")) return false;
+  if (
+    dirty &&
+    !confirm(
+      restorePayload
+        ? "復元を中止して別の画面へ移動しますか？"
+        : "未保存の編集を破棄しますか？",
+    )
+  )
+    return false;
   dirty = false;
   release();
   resultDraft = null;
+  restorePayload = null;
+  restoreRequest++;
   reloadGuard.check();
   return true;
 }
@@ -227,7 +241,7 @@ function songs({ restore = false, focusId = null } = {}) {
             ? "要確認の記録があります。確認が終わると曲一覧に表示します。"
             : "まだ曲がありません。",
       ),
-      button(filter ? "すべてのアーティストを表示" : "写真を取り込む", () =>
+      button(filter ? "すべてのアーティストを表示" : "記録を追加する", () =>
         filter
           ? ((filter = ""),
             changeListPreference({ artistFilter: "" }, "artist"))
@@ -757,8 +771,8 @@ function orderView(songId, date, after = () => details(songId)) {
     .filter((p) => p.songId === songId && p.sungDate === date)
     .sort((a, b) => (a.sameDayOrder ?? Infinity) - (b.sameDayOrder ?? Infinity))
     .map((p) => p.id);
-  const draw = () => {
-    heading("同日の順番を確認");
+  const draw = (focusedId = null, direction = null) => {
+    heading("同日の順番を確認", { scroll: focusedId === null });
     root.append(el("p", `${date}：古い順に上から並べてください。`));
     ids.forEach((id, i) => {
       const p = state.performances.find((p) => p.id === id);
@@ -770,10 +784,19 @@ function orderView(songId, date, after = () => details(songId)) {
         const b = button(title, () => {
           [ids[i], ids[i + delta]] = [ids[i + delta], ids[i]];
           dirty = true;
-          draw();
+          draw(id, title);
         });
+        b.setAttribute("aria-label", `${i + 1}番目の${format(p)}を${title}`);
         b.disabled = i + delta < 0 || i + delta >= ids.length;
         card.append(b);
+        if (id === focusedId && title === direction) {
+          queueMicrotask(() => {
+            const target = b.disabled
+              ? card.querySelector("button:not(:disabled)")
+              : b;
+            target?.focus();
+          });
+        }
       }
       root.append(card);
     });
@@ -795,7 +818,7 @@ function orderView(songId, date, after = () => details(songId)) {
 }
 function settingsView() {
   heading("設定");
-  viewCleanup = mountUpdateControls(
+  const disposeUpdates = mountUpdateControls(
     root,
     updates,
     () => !dirty && !busy && !saving,
@@ -816,6 +839,7 @@ function settingsView() {
   )
     root.append(el("p", "バックアップ後に変更があります。"));
   root.append(button("バックアップを保存", exportData, "primary"));
+  appendBackupDownload(root);
   if (lastExport)
     root.append(
       button("ファイルに保存できたことを確認しました", async () => {
@@ -849,9 +873,24 @@ function settingsView() {
     file,
     restoreError,
   );
+  const disposeStorage = mountStorageControls(root, updates);
+  viewCleanup = () => {
+    disposeUpdates();
+    disposeStorage();
+  };
 }
 
-async function exportData() {
+function appendBackupDownload(parent) {
+  if (lastExport?.url)
+    parent.append(
+      el("a", "ファイルをダウンロード", {
+        href: lastExport.url,
+        download: lastExport.name,
+        className: "download-link",
+      }),
+    );
+}
+async function exportData(after = settingsView) {
   const snapshot = backup(state),
     revision = state.dataRevision;
   const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
@@ -860,73 +899,113 @@ async function exportData() {
   const stamp = new Date();
   const name = `karaoke-backup-${stamp.getFullYear()}${String(stamp.getMonth() + 1).padStart(2, "0")}${String(stamp.getDate()).padStart(2, "0")}-${String(stamp.getHours()).padStart(2, "0")}${String(stamp.getMinutes()).padStart(2, "0")}${String(stamp.getSeconds()).padStart(2, "0")}.json`;
   const f = new File([blob], name, { type: "application/json" });
-  if (navigator.canShare?.({ files: [f] })) {
-    await navigator.share({ files: [f] });
-  } else {
-    const url = URL.createObjectURL(blob),
-      a = el("a", name, { href: url, download: name });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-  }
-  lastExport = { revision };
+  if (lastExport?.url) URL.revokeObjectURL(lastExport.url);
+  lastExport = { revision, ...createBackupDownload(f) };
   await settings({
     lastExportAttemptAt: new Date().toISOString(),
     lastExportAttemptRevision: revision,
   });
-  say("保存画面を開きました。ファイルに保存できたか確認してください。");
-  settingsView();
+  say(
+    "バックアップを用意しました。「ファイルをダウンロード」を押して端末に保存してください。",
+  );
+  after();
 }
 async function restore(file) {
   if (!file) return;
-  if (file.size > 20 * 1024 * 1024)
-    throw Error("20MB以下のバックアップを選んでください。");
-  let parsed;
-  try {
-    parsed = JSON.parse(await file.text());
-  } catch {
-    throw Error(
-      "JSONのバックアップを読み込めませんでした。ファイルを確認してください。記録は変更していません。",
-    );
-  }
-  const data = validateBackup(parsed),
-    revision = state.dataRevision;
+  const request = ++restoreRequest;
+  const payload = await readBackup(file);
+  if (request !== restoreRequest) return;
+  restorePayload = payload;
+  await showRestoreReview(payload);
+}
+async function showRestoreReview(payload, current = null, message = "") {
+  const latest = current || (await read());
+  if (restorePayload !== payload) return;
+  state = latest;
   heading("復元内容を確認");
-  const summary = (d) =>
-    `${d.songs.length}曲・${d.performances.length}記録・要確認${d.performances.filter((p) => p.status === "needsReview").length}件`;
+  dirty = true;
+  const summary = (data) =>
+    data.songs.length +
+    "曲・" +
+    data.performances.length +
+    "記録・要確認" +
+    data.performances.filter((p) => p.status === "needsReview").length +
+    "件";
   root.append(
-    el("p", `現在：${summary(state)}`),
-    el("p", `復元後：${summary(data)}`),
-    el("p", "全置き換えです。現在の記録は復元ファイルの内容に置き換わります。"),
+    el("p", "ファイル：" + payload.name),
+    el(
+      "p",
+      "バックアップ作成日時：" +
+        new Date(payload.exportedAt).toLocaleString("ja-JP"),
+    ),
+    el("p", "現在：" + summary(state)),
+    el("p", "復元後：" + summary(payload.data)),
+    el("p", "現在の記録を、このファイルの内容に全て置き換えます。"),
   );
-  const currentBackup =
-    state.settings.lastUserConfirmedBackupRevision === revision;
-  if (state.performances.length && !currentBackup) {
+  if (message)
+    root.append(el("p", message, { role: "alert", className: "error" }));
+  root.append(
+    button("復元をキャンセル", () => {
+      restorePayload = null;
+      restoreRequest++;
+      dirty = false;
+      settingsView();
+    }),
+  );
+  if (backupRequired(state)) {
     root.append(
       el(
         "p",
-        "先に現在の記録を書き出し、ファイルに保存できたことを設定画面で確認してください。",
+        "先に現在の記録をバックアップし、ファイルに保存できたことを確認してください。",
       ),
-      button("設定へ戻る", settingsView),
+      button(
+        "現在の記録をバックアップ",
+        () => exportData(() => showRestoreReview(payload)),
+        "primary",
+      ),
     );
+    appendBackupDownload(root);
+    if (lastExport)
+      root.append(
+        button("ファイルに保存できたことを確認しました", async () => {
+          await settings({
+            lastUserConfirmedBackupAt: new Date().toISOString(),
+            lastUserConfirmedBackupRevision: lastExport.revision,
+          });
+          lastExport = null;
+          await showRestoreReview(payload);
+        }),
+      );
     return;
   }
-  dirty = true;
-  const restoreError = el("p", "", {
+  const plan = { revision: state.dataRevision, data: payload.data };
+  const errorBox = el("p", "", {
     role: "alert",
     className: "error",
     tabIndex: -1,
   });
   root.append(
-    restoreError,
+    errorBox,
     button(
       "現在の記録を置き換えて復元",
       async () => {
         saving = true;
+        let result;
         try {
-          state = await write(revision, data);
+          result = await attemptRestore(plan, { read, write });
         } finally {
           saving = false;
         }
+        if (result.status !== "restored") {
+          await showRestoreReview(
+            payload,
+            result.current,
+            "別の画面で記録が変更されました。まだ復元していません。最新の件数とバックアップを確認し、もう一度操作してください。",
+          );
+          return;
+        }
+        state = result.state;
+        restorePayload = null;
         dirty = false;
         lastExport = null;
         say("復元しました。");
@@ -934,14 +1013,10 @@ async function restore(file) {
       },
       "danger",
       (error) => {
-        restoreError.textContent = error.message;
-        restoreError.focus();
+        errorBox.textContent = error.message;
+        errorBox.focus();
       },
     ),
-    button("キャンセル", () => {
-      dirty = false;
-      settingsView();
-    }),
   );
 }
 function prepare() {

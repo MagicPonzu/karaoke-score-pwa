@@ -1,3 +1,11 @@
+import { storageMessage } from "./storage.js";
+export class RecordConflictError extends Error {
+  constructor() {
+    super("別の画面で記録が変更されました。最新の内容を確認してください。");
+    this.name = "RecordConflictError";
+    this.code = "RECORD_CONFLICT";
+  }
+}
 import { empty } from "./domain.js";
 let connection;
 export function openDB() {
@@ -5,7 +13,7 @@ export function openDB() {
   return new Promise((resolve, reject) => {
     const r = indexedDB.open("karaoke-score", 1);
     r.onupgradeneeded = () => r.result.createObjectStore("state");
-    r.onerror = () => reject(r.error);
+    r.onerror = () => reject(Error(storageMessage(r.error)));
     r.onblocked = () =>
       reject(Error("別の画面を閉じてから再試行してください。"));
     r.onsuccess = () => {
@@ -38,9 +46,7 @@ export async function write(expected, data, settings = null) {
     r.onsuccess = () => {
       const old = r.result || { ...empty(), dataRevision: 0, settings: {} };
       if (old.dataRevision !== expected) {
-        error = Error(
-          "別の画面で記録が変更されました。開き直して確認してください。",
-        );
+        error = new RecordConflictError();
         t.abort();
         return;
       }
@@ -53,8 +59,7 @@ export async function write(expected, data, settings = null) {
       s.put(next, "current");
     };
     t.oncomplete = () => resolve(next);
-    t.onabort = () =>
-      reject(error || t.error || Error("保存できませんでした。"));
+    t.onabort = () => reject(error || Error(storageMessage(t.error)));
     t.onerror = () => {};
   });
 }

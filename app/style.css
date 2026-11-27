@@ -262,6 +262,7 @@ h1:focus {
 }
 @media (max-width: 30rem) {
   .song {
+    flex-direction: column;
     align-items: flex-start;
   }
   .song .score {
@@ -269,6 +270,10 @@ h1:focus {
   }
   .actions > button {
     width: 100%;
+  }
+  nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -282,4 +287,15 @@ summary {
 }
 details button {
   margin: 0.25rem 0.25rem 0.25rem 0;
+}
+
+a.download-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0.5rem 0;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid var(--blue);
+  border-radius: 0.6rem;
+  text-decoration: underline;
 }

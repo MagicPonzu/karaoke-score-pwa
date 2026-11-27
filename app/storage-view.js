@@ -1,0 +1,74 @@
+import { el, button, section } from "./ui.js";
+import { storageInfo, requestRetention } from "./storage.js";
+const mib = (bytes) => (bytes / 1024 / 1024).toFixed(1) + " MiB";
+
+export function mountStorageControls(parent, updates) {
+  let closed = false;
+  const usage = el("p", "保存領域を確認しています。");
+  const retention = el("p");
+  const status = el("p", "", { role: "status" });
+  status.setAttribute("aria-live", "polite");
+  const updateInfo = async () => {
+    const info = await storageInfo();
+    if (closed) return;
+    usage.textContent =
+      info.usage === null
+        ? "この環境では保存容量を取得できません。"
+        : "このサイトの使用量（概算）：" +
+          mib(info.usage) +
+          (info.quota === null ? "" : " ／ 利用できる上限：" + mib(info.quota));
+    retention.textContent =
+      info.persisted === true
+        ? "端末からデータ保持を許可されています。バックアップも続けてください。"
+        : "端末の判断で記録が消える場合があります。手動バックアップを保存してください。";
+    hold.hidden = !info.canRequest || info.persisted === true;
+  };
+  const hold = button(
+    "データの保持を端末に依頼",
+    async () => {
+      const result = await requestRetention();
+      if (closed) return;
+      status.textContent = result.granted
+        ? "保持の依頼が許可されました。保存の保証ではないため、バックアップも続けてください。"
+        : result.supported
+          ? "保持は許可されませんでした。通常の保存と手動バックアップは引き続き使えます。"
+          : "この環境では保持を依頼できません。手動バックアップをご利用ください。";
+      await updateInfo();
+    },
+    "",
+    (error) => {
+      status.textContent = error.message;
+    },
+  );
+  const clean = button(
+    "使っていない古い資材を整理",
+    async () => {
+      const result = await updates.cleanAssets();
+      status.textContent = result.message;
+      await updateInfo();
+    },
+    "",
+    (error) => {
+      status.textContent = error.message;
+    },
+  );
+  const box = section(
+    el("h2", "保存領域"),
+    usage,
+    retention,
+    el("p", "記録を保持したまま、使っていないアプリ資材を整理できます。"),
+    clean,
+    hold,
+    button("保存領域を確認", updateInfo),
+    status,
+  );
+  parent.append(box);
+  const unsubscribe = updates.subscribe((state) => {
+    clean.disabled = state.cleaning || state.installing || state.waiting;
+  });
+  updateInfo();
+  return () => {
+    closed = true;
+    unsubscribe();
+  };
+}

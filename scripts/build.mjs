@@ -16,7 +16,9 @@ await cp(new URL("app/", root), dist, { recursive: true });
 const pkg = JSON.parse(await readFile(new URL("package.json", root), "utf8"));
 await writeFile(
   new URL("version.js", dist),
-  "export const APP_VERSION = " + JSON.stringify(pkg.version) + ";\n",
+  "export const APP_VERSION = " +
+    JSON.stringify(pkg.version) +
+    ';\nexport const APP_BUILD = "__APP_BUILD__";\n',
 );
 const html = await readFile(new URL("index.html", dist), "utf8");
 await writeFile(
@@ -86,20 +88,26 @@ for (const f of files) {
   hash.update(f).update(content);
   bytes += content.length;
 }
+const runtime = await readFile(new URL("worker/runtime.js", root), "utf8");
+hash.update("service-worker-runtime").update(runtime);
 const version = hash.digest("hex").slice(0, 16);
+const versionFile = await readFile(new URL("version.js", dist), "utf8");
+const embedded = versionFile.replace("__APP_BUILD__", version);
+await writeFile(new URL("version.js", dist), embedded);
+bytes += Buffer.byteLength(embedded) - Buffer.byteLength(versionFile);
 await writeFile(
   new URL("sw.js", dist),
-  `
-const CACHE='karaoke-${version}';
-const BASE=new URL('./',self.location.href);
-const PATHS=${JSON.stringify(["./", ...files])};
-const URLS=PATHS.map(p=>new URL(p,BASE).href);
-self.addEventListener('install',event=>event.waitUntil((async()=>{const cache=await caches.open(CACHE);try{for(const url of URLS){const r=await fetch(url,{cache:'reload'});if(!r.ok)throw Error('Asset unavailable');await cache.put(url,r);}}catch(e){await caches.delete(CACHE);throw e;}})()));
-self.addEventListener('activate',event=>event.waitUntil((async()=>{await self.clients.claim();})()));
-// Keep older releases while an older open tab may still use them; no automatic DB deletion.
-self.addEventListener('message',event=>{if(event.data==='ACTIVATE')self.skipWaiting();if(event.data==='CHECK_READY')event.waitUntil((async()=>{const cache=await caches.open(CACHE);let ready=true;for(const url of URLS)if(!await cache.match(url)){ready=false;break;}event.ports[0]?.postMessage({ready,version:'${version}',bytes:${bytes}});})());});
-self.addEventListener('fetch',event=>{const url=event.request.url;if(event.request.method!=='GET'||!URLS.includes(url))return;event.respondWith((async()=>{const cached=await(await caches.open(CACHE)).match(url);return cached||fetch(event.request);})());});
-`,
+  "const CACHE=\'karaoke-" +
+    version +
+    "\';\n" +
+    runtime +
+    "\nconst BASE=new URL(\'./\',self.location.href);\nconfigureServiceWorker({cacheName:CACHE,version:" +
+    JSON.stringify(version) +
+    ",urls:" +
+    JSON.stringify(["./", ...files]) +
+    ".map(path=>new URL(path,BASE).href),scope:BASE.href,bytes:" +
+    bytes +
+    "});\n",
 );
 await writeFile(
   new URL("release.json", dist),

@@ -30,7 +30,7 @@ export function mountUpdateControls(parent, updates, canApply) {
     check.textContent = state.checking ? "更新を確認中…" : "更新を確認";
     check.disabled = state.checking;
     apply.hidden = !state.waiting;
-    apply.disabled = !canApply();
+    apply.disabled = !canApply() || state.cleaning;
     retry.disabled = state.preparing;
     preparation.textContent = state.preparation;
   });

@@ -1,14 +1,14 @@
 {
   "name": "karaoke-score-app",
-  "version": "0.6.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "node --test tests/*.test.mjs",
     "start": "node scripts/serve.mjs",
-    "format": "prettier --write \"app/*.{js,css,html}\" scripts/build.mjs",
-    "format:check": "prettier --check \"app/*.{js,css,html}\" scripts/build.mjs",
+    "format": "prettier --write \"app/*.{js,css,html}\" scripts/build.mjs worker/runtime.js",
+    "format:check": "prettier --check \"app/*.{js,css,html}\" scripts/build.mjs worker/runtime.js",
     "test:ocr:classic": "node scripts/verify-release-ocr.mjs",
     "test:ocr:layouts": "node scripts/test-modern-screens.mjs",
     "test:ocr": "node scripts/test-photo-ocr.mjs"

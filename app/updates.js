@@ -10,7 +10,11 @@ export function withTimeout(operation, milliseconds, message) {
   ]).finally(() => clearTimeout(timer));
 }
 
+const updateMessage = (error, fallback) =>
+  /[ぁ-んァ-ヶ一-龥]/.test(error?.message || "") ? error.message : fallback;
+
 export function createUpdates({
+  build = "",
   serviceWorker = globalThis.navigator?.serviceWorker,
   fetcher = globalThis.fetch?.bind(globalThis),
   Channel = globalThis.MessageChannel,
@@ -22,6 +26,7 @@ export function createUpdates({
   let installedWorker = null;
   let preparing = false;
   let checking = false;
+  let cleaning = false;
   let ready = false;
   let status = "更新を確認できます。";
   let preparation = "オフライン準備を確認しています。";
@@ -34,6 +39,7 @@ export function createUpdates({
     supported: !!serviceWorker,
     preparing,
     checking,
+    cleaning,
     ready,
     status,
     preparation,
@@ -46,6 +52,12 @@ export function createUpdates({
   const notify = () => {
     if (!disposed) for (const listener of subscribers) listener(snapshot());
   };
+  const message = (event) => {
+    if (event.data?.type === "REQUEST_CLIENT_BUILD")
+      event.ports[0]?.postMessage({ build });
+  };
+  serviceWorker?.addEventListener?.("message", message);
+  removers.push(() => serviceWorker?.removeEventListener?.("message", message));
   const bounded = (operation, message) =>
     withTimeout(operation, timeoutMs, message);
 
@@ -137,10 +149,11 @@ export function createUpdates({
       changed(); // Handles installation completing before the listener was attached.
     });
   }
-  function checkReady(worker) {
-    if (!worker || !Channel) return Promise.resolve(false);
+  function ask(worker, message, timeout = readyTimeoutMs) {
+    if (!worker || !Channel) return Promise.resolve(null);
     return new Promise((resolve) => {
       const channel = new Channel();
+      const timer = setTimeout(() => finish(null), timeout);
       const finish = (value) => {
         clearTimeout(timer);
         channel.port1.onmessage = null;
@@ -148,14 +161,53 @@ export function createUpdates({
         channel.port2.close();
         resolve(value);
       };
-      const timer = setTimeout(() => finish(false), readyTimeoutMs);
-      channel.port1.onmessage = (event) => finish(event.data?.ready === true);
+      channel.port1.onmessage = (event) => finish(event.data);
       try {
-        worker.postMessage("CHECK_READY", [channel.port2]);
+        worker.postMessage(message, [channel.port2]);
       } catch {
-        finish(false);
+        finish(null);
       }
     });
+  }
+  async function cleanAssets() {
+    if (cleaning) return { removed: 0, message: "資材を整理しています。" };
+    cleaning = true;
+    notify();
+    let result;
+    try {
+      const value = await ensureRegistration();
+      let info = await ask(value.active, "CHECK_READY");
+      if (!build || !info?.ready || info.version !== build)
+        result = { removed: 0, reason: "not-ready" };
+      else
+        result = (await ask(value.active, "PRUNE_ASSETS", 7000)) || {
+          removed: 0,
+          reason: "unavailable",
+        };
+    } catch {
+      result = { removed: 0, reason: "unavailable" };
+    } finally {
+      cleaning = false;
+      notify();
+    }
+    const reasons = {
+      "not-ready": "現在の本体の準備が終わってから、もう一度お試しください。",
+      "old-pages":
+        "古い本体の画面が開いています。このアプリの他のタブや画面を閉じてから再試行してください。",
+      "update-pending":
+        "更新の準備中です。更新を適用してから整理してください。",
+      unavailable:
+        "この環境では資材を整理できませんでした。通常の保存は引き続き使えます。",
+    };
+    return {
+      ...result,
+      message:
+        result.reason === "complete"
+          ? result.removed
+            ? result.removed + "世代分の古い資材を整理しました。"
+            : "整理できる古い資材はありません。"
+          : reasons[result.reason] || "資材を確認できませんでした。",
+    };
   }
 
   async function prepare() {
@@ -186,7 +238,27 @@ export function createUpdates({
       const installing = value.installing;
       await waitForInstall(installing);
       if (attempt !== prepareAttempt || disposed) return snapshot();
-      ready = await checkReady(value.active || value.waiting || installing);
+      let info = await ask(
+        value.active || value.waiting || installing,
+        "CHECK_READY",
+      );
+      if (info?.ready === false && build && info.version === build) {
+        preparation = "不足しているアプリ資材を取得しています。";
+        notify();
+        const repaired = await ask(
+          value.active || value.waiting || installing,
+          "REPAIR_ASSETS",
+          installTimeoutMs,
+        );
+        if (repaired?.ready) info = repaired;
+        else if (repaired?.reason === "new-version") {
+          status =
+            "新しい本体への更新が必要です。「更新を確認」を押してください。";
+        }
+      }
+      ready = info?.ready === true;
+      if (ready && build && info.version === build && !value.waiting)
+        void cleanAssets();
       preparation = ready
         ? "オフライン準備済み"
         : "オフライン準備が必要です。設定から再試行してください。";
@@ -194,7 +266,10 @@ export function createUpdates({
         status =
           "新しい本体の準備ができました。「更新を適用」を押してください。";
     } catch (error) {
-      preparation = error.message;
+      preparation = updateMessage(
+        error,
+        "本体の準備を完了できませんでした。通信を確認して再試行してください。保存済みの記録は変更していません。",
+      );
     } finally {
       if (attempt === prepareAttempt) {
         preparing = false;
@@ -223,7 +298,10 @@ export function createUpdates({
           ? "新しい本体を準備しています。完了すると適用できます。"
           : "更新の確認が終わりました。現在適用できる更新はありません。";
     } catch (error) {
-      status = error.message;
+      status = updateMessage(
+        error,
+        "更新を確認できませんでした。通信を確認してもう一度お試しください。保存済みの記録は変更していません。",
+      );
     } finally {
       checking = false;
       notify();
@@ -231,6 +309,7 @@ export function createUpdates({
     return snapshot();
   }
   function apply(canApply = () => true) {
+    if (cleaning) throw Error("資材の整理が終わるまでお待ちください。");
     if (!canApply())
       throw Error("編集中・読み取り中・保存中は更新できません。");
     const worker =
@@ -256,6 +335,7 @@ export function createUpdates({
     prepare,
     check,
     apply,
+    cleanAssets,
     dispose() {
       disposed = true;
       prepareAttempt++;
