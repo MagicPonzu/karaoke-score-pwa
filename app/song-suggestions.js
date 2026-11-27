@@ -33,6 +33,13 @@ export function exactSongArtists(songs, title) {
       ]
     : [];
 }
+export function knownSongTitle(songs, title, artist) {
+  const matches = songs.filter(
+    (song) =>
+      normalize(song.title) === normalize(title) && song.artist === artist,
+  );
+  return matches.length === 1 ? matches[0].title : title;
+}
 export function mountSongSuggestions({ title, artist, songs, onChange }) {
   const box = el("div", null, { className: "song-suggestions" });
   const note = el("p", "登録済みの曲名を途中まで入力すると候補が出ます。", {

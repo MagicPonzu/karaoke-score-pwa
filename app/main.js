@@ -16,7 +16,7 @@ import { recordInputErrors } from "./form-fields.js";
 import { readBackup, backupRequired, attemptRestore } from "./backups.js";
 import { createBackupDownload } from "./backup-export.js";
 import { mountStorageControls } from "./storage-view.js";
-import { mountSongSuggestions } from "./song-suggestions.js";
+import { mountSongSuggestions, knownSongTitle } from "./song-suggestions.js";
 import { mergeRecords, attemptAppend } from "./record-import.js";
 import { APP_VERSION, APP_BUILD } from "./version.js";
 const root = document.querySelector("#app"),
@@ -670,6 +670,8 @@ function edit(id, origin = null) {
       const input = Object.fromEntries(
         Object.entries(fields).map(([k, v]) => [k, v.value]),
       );
+      input.title = knownSongTitle(state.songs, input.title, input.artist);
+      fields.title.value = input.title;
       const invalid = recordInputErrors(input, fields.date.validity.badInput);
       for (const name of Object.keys(fields)) {
         fieldErrors[name].textContent = invalid[name] || "";
