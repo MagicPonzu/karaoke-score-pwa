@@ -254,3 +254,126 @@ export function mountSongSuggestions({ title, artist, songs, onChange }) {
     });
   }
 }
+
+// OCR compares only the user's existing catalog; no network requests or OCR reruns.
+function nameSimilarity(left, right) {
+  const a = normalize(left).slice(0, 160),
+    b = normalize(right).slice(0, 160);
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++)
+      current[j] = Math.min(
+        current[j - 1] + 1,
+        previous[j] + 1,
+        previous[j - 1] + Number(a[i - 1] !== b[j - 1]),
+      );
+    previous = current;
+  }
+  return 1 - previous[b.length] / Math.max(a.length, b.length);
+}
+export function ocrSongCandidates(
+  songs,
+  title,
+  artist,
+  limit = 3,
+  observations = null,
+) {
+  const titles = [title, ...(observations?.titles || [])]
+      .filter(Boolean)
+      .slice(0, 5),
+    artists = [artist, ...(observations?.artists || [])]
+      .filter(Boolean)
+      .slice(0, 5);
+  const query = normalize(titles[0] || "");
+  if (!query) return [];
+  return songs
+    .map((song) => {
+      const titleScore = Math.max(
+          ...titles.map((value) => nameSimilarity(value, song.title)),
+        ),
+        artistScore = Math.max(
+          0,
+          ...artists.map((value) => nameSimilarity(value, song.artist)),
+        );
+      return {
+        song,
+        titleScore,
+        artistScore,
+        score: titleScore * 0.8 + artistScore * 0.2,
+      };
+    })
+    .filter(
+      (item) =>
+        item.titleScore === 1 ||
+        (query.length >= 4 &&
+          item.titleScore >= 0.65 &&
+          (!artist || item.artistScore >= 0.3)) ||
+        (query.length >= 2 && item.titleScore >= 0.5 && item.artistScore === 1),
+    )
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        b.titleScore - a.titleScore ||
+        a.song.title.localeCompare(b.song.title, "ja") ||
+        a.song.artist.localeCompare(b.song.artist, "ja"),
+    )
+    .slice(0, Math.max(0, limit))
+    .map((item) => item.song);
+}
+export function exactRegisteredSong(songs, title, artist) {
+  if (!normalize(title) || !normalize(artist)) return null;
+  const matches = songs.filter(
+    (song) =>
+      normalize(song.title) === normalize(title) &&
+      song.artist === artist.trim(),
+  );
+  return matches.length === 1 ? matches[0] : null;
+}
+
+export function ocrNameObservations(reading) {
+  const found = { title: [], artist: [] };
+  const visit = (value, depth = 0) => {
+    if (!value || typeof value !== "object" || depth > 7) return;
+    for (const field of ["title", "artist"]) {
+      if (Array.isArray(value[field]))
+        for (const item of value[field]) {
+          if (
+            item &&
+            (item.confidence ?? 0) >= 40 &&
+            typeof (item.value || item.text) === "string"
+          )
+            found[field].push({
+              value: item.value || item.text,
+              confidence: item.confidence,
+            });
+        }
+    }
+    for (const key of [
+      "diagnostics",
+      "legacy",
+      "modern",
+      "preview",
+      "detail",
+      "results",
+    ])
+      if (value[key]) visit(value[key], depth + 1);
+  };
+  visit(reading);
+  const select = (items) => {
+    const seen = new Set();
+    return items
+      .sort((a, b) => b.confidence - a.confidence)
+      .filter((item) => {
+        const key = normalize(item.value);
+        if (!key || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .slice(0, 4)
+      .map((item) => item.value);
+  };
+  return { titles: select(found.title), artists: select(found.artist) };
+}

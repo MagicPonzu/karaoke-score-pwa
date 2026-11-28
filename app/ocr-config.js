@@ -1,7 +1,7 @@
 // Shared on-device OCR limits. Recognition algorithms live in the layout modules.
 export const OCR_CONFIG = Object.freeze({
   maxImageSide: 2200,
-  timeoutMs: 30000,
+  timeoutMs: 10000,
   languages: Object.freeze(["jpn", "eng"]),
-  fallbackParserVersion: "photo-0.7",
+  fallbackParserVersion: "photo-0.8",
 });

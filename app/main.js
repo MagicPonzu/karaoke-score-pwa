@@ -34,7 +34,13 @@ import { recordInputErrors, entryDate } from "./form-fields.js";
 import { readBackup, backupRequired, attemptRestore } from "./backups.js";
 import { createBackupDownload } from "./backup-export.js";
 import { mountStorageControls } from "./storage-view.js";
-import { mountSongSuggestions, knownSongTitle } from "./song-suggestions.js";
+import {
+  mountSongSuggestions,
+  knownSongTitle,
+  ocrSongCandidates,
+  exactRegisteredSong,
+  ocrNameObservations,
+} from "./song-suggestions.js";
 import { mergeRecords, attemptAppend } from "./record-import.js";
 import { APP_VERSION, APP_BUILD } from "./version.js";
 const root = document.querySelector("#app"),
@@ -56,6 +62,7 @@ let state,
   listOptionsOpen = false,
   lastExport = null,
   resultDraft = null,
+  nameObservations = null,
   cameraSession = null;
 const dataPreferences = { category: "all", query: "", sort: "count" };
 let dataScroll = 0,
@@ -94,6 +101,7 @@ function release() {
   if (preview) URL.revokeObjectURL(preview);
   preview = null;
   ephemeralId = null;
+  nameObservations = null;
 }
 async function leave() {
   if (saving) {
@@ -674,6 +682,12 @@ async function runOCR(file, source) {
       () => (decoded = true),
     );
     if (signal.aborted) return;
+    nameObservations = ocrNameObservations(values);
+    const known = exactRegisteredSong(state.songs, values.title, values.artist);
+    if (known) {
+      values.title = known.title;
+      values.artist = known.artist;
+    }
     resultDraft = { ...values, source };
     const saved = saveRecord(resultDraft, state);
     await commit(saved.data);
@@ -790,10 +804,53 @@ function resultView(p, elapsed, timedOut, unsupported = false, layout = "") {
   root.append(card);
   if (p.reviewReasons.length)
     root.append(el("p", explain(p), { className: "error" }));
+  if (timedOut)
+    root.append(
+      el("p", "10秒で読み取りを終了しました。読めた項目は残しています。", {
+        className: "muted",
+      }),
+    );
   if (unsupported)
     root.append(
       el("p", "写真と見比べて修正してください。", { className: "muted" }),
     );
+  if (preview) {
+    const priorSongIds = new Set(
+      state.performances
+        .filter((record) => record.id !== p.id)
+        .map((record) => record.songId),
+    );
+    const candidates = ocrSongCandidates(
+      state.songs.filter((song) => priorSongIds.has(song.id)),
+      p.titleCandidate || "",
+      p.artistCandidate || "",
+      3,
+      nameObservations,
+    ).filter(
+      (song) =>
+        song.title !== p.titleCandidate || song.artist !== p.artistCandidate,
+    );
+    if (candidates.length) {
+      const choices = section(
+        el("h2", "登録済みの曲の候補"),
+        el("p", "近い曲が見つかりました。候補を選ぶと編集画面に入力します。"),
+      );
+      for (const song of candidates)
+        choices.append(
+          button(`${song.title} / ${song.artist}`, () => {
+            if (saving) return;
+            if (
+              dirty &&
+              !confirm("未保存のカテゴリ変更を破棄して編集しますか？")
+            )
+              return;
+            dirty = false;
+            edit(p.id, { kind: "result", id: p.id }, song);
+          }),
+        );
+      root.append(choices);
+    }
+  }
   if (preview) {
     showPhoto();
     if (elapsed) {
@@ -837,10 +894,19 @@ function resultView(p, elapsed, timedOut, unsupported = false, layout = "") {
   root.append(actions);
 }
 
-function edit(id, origin = null) {
+function edit(id, origin = null, suggestedSong = null) {
   editOrigin = origin || editOrigin || { kind: tab };
   const p = state.performances.find((p) => p.id === id);
   heading(p ? "記録を編集" : "記録を追加");
+  if (suggestedSong) {
+    dirty = true;
+    root.append(
+      el(
+        "p",
+        "登録済みの曲を入力しました。点数と日付も確認して保存してください。",
+      ),
+    );
+  }
   if (id !== ephemeralId) release();
   showPhoto();
   const form = el("form", null, { noValidate: true });
@@ -849,8 +915,13 @@ function edit(id, origin = null) {
   const errors = el("p", "", { className: "error", role: "alert" });
   for (const [name, title, value, type] of [
     ["date", "歌った日付", entryDate(p), "date"],
-    ["title", "曲名", p?.titleCandidate || "", "text"],
-    ["artist", "アーティスト", p?.artistCandidate || "", "text"],
+    ["title", "曲名", suggestedSong?.title ?? p?.titleCandidate ?? "", "text"],
+    [
+      "artist",
+      "アーティスト",
+      suggestedSong?.artist ?? p?.artistCandidate ?? "",
+      "text",
+    ],
     [
       "score",
       "点数",
@@ -886,7 +957,9 @@ function edit(id, origin = null) {
   });
   for (const [value, label] of categoryOptions)
     category.append(el("option", label, { value }));
-  const existingSong = state.songs.find((song) => song.id === p?.songId);
+  const existingSong = state.songs.find(
+    (song) => song.id === (suggestedSong?.id || p?.songId),
+  );
   category.value = existingSong?.category || "";
   fields.category = category;
   const categoryError = el("p", "", {

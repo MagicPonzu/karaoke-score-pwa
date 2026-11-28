@@ -1,4 +1,37 @@
-import { readUpperScreen } from "./upper-layout.js";
+const photoFields = ["date", "title", "artist", "score"];
+export function combinePhotoReads(primary, detail) {
+  if (primary.layout && detail.layout && primary.layout !== detail.layout)
+    return { ...primary, unknown: true, conflictingViews: true };
+  const mismatch = photoFields.some(
+    (k) => primary[k] && detail[k] && primary[k] !== detail[k],
+  );
+  const useDetail =
+    detail.supported === true && primary.unsupportedLayout === true;
+  const values = {},
+    evidence = {};
+  for (const k of photoFields) {
+    const newer = useDetail || (!primary[k] && detail[k]);
+    const source = newer ? detail : primary;
+    values[k] = source[k] || "";
+    evidence[k] =
+      !!source.evidence?.[k] &&
+      !(primary[k] && detail[k] && primary[k] !== detail[k]);
+  }
+  return {
+    ...primary,
+    ...values,
+    layout: primary.layout || detail.layout,
+    supported: primary.supported || detail.supported,
+    unknown: primary.unknown || detail.unknown || mismatch,
+    conflictingViews: mismatch,
+    evidence,
+    parserVersion: "photo-0.8",
+    path: "preview-and-detail",
+    diagnostics: { preview: primary, detail },
+  };
+}
+
+import { readUpperScreen, bonusFamily } from "./upper-layout.js";
 import {
   cropRegion,
   normalizeScore,
@@ -84,7 +117,10 @@ export async function readScreen(
   check();
   const supported =
     /全国\s*平均/.test(scan.text) || /分析\s*レポート/.test(scan.text);
-  if (/感性|A[i1].*ボーナス/iu.test(scan.text))
+  if (
+    bonusFamily(scan.text) ||
+    /感性|A[i1l].{0,8}ボーナス/iu.test(scan.text.replace(/\s/g, ""))
+  )
     return {
       title: "",
       artist: "",
@@ -92,7 +128,7 @@ export async function readScreen(
       score: "",
       unknown: true,
       unsupportedLayout: true,
-      parserVersion: "photo-0.7",
+      parserVersion: "photo-0.8",
     };
   const lines = (scan.blocks || []).flatMap((b) =>
     (b.paragraphs || []).flatMap((p) => p.lines || []),
@@ -130,6 +166,17 @@ export async function readScreen(
         });
     }
   }
+  const partialScore = consensus(results.score, true);
+  if (supported && partialScore.stable)
+    check({
+      title: "",
+      artist: "",
+      date: "",
+      score: partialScore.value,
+      unknown: true,
+      supported: true,
+      parserVersion: "photo-0.8",
+    });
   for (const [field, region] of [
     ["date", [0.33, 0.43, 0.2, 0.14]],
     ["title", [0.06, 0.56, 0.44, 0.075]],
@@ -204,6 +251,20 @@ export async function readScreen(
         push(data, source);
       }
     }
+    const partial = Object.fromEntries(
+      Object.entries(results).map(([k, items]) => [
+        k,
+        consensus(items, k === "score").value,
+      ]),
+    );
+    if (supported)
+      check({
+        ...partial,
+        diagnostics: { results },
+        supported: true,
+        unknown: true,
+        parserVersion: "photo-0.8",
+      });
   }
   const selected = Object.fromEntries(
     Object.entries(results).map(([k, v]) => {
@@ -285,7 +346,10 @@ export async function readLegacyScreen(
     { text: true, blocks: true },
   );
   check();
-  if (/感性|A[i1].*ボーナス/iu.test(scan.text))
+  if (
+    bonusFamily(scan.text) ||
+    /感性|A[i1l].{0,8}ボーナス/iu.test(scan.text.replace(/\s/g, ""))
+  )
     return {
       title: "",
       artist: "",
@@ -293,7 +357,7 @@ export async function readLegacyScreen(
       score: "",
       unknown: true,
       unsupportedLayout: true,
-      parserVersion: "photo-0.7",
+      parserVersion: "photo-0.8",
     };
   const lines = linesOf(scan),
     dateLines = lines.filter(
@@ -380,6 +444,103 @@ export async function readLegacyScreen(
       confidence: data.confidence,
     });
   }
+  if (supported && scores.length === 2 && scores[0] === scores[1])
+    check({
+      title: fullTitle ? cleanJapanese(fullTitle.text) : "",
+      artist,
+      date,
+      score: scores[0],
+      unknown: true,
+      supported: true,
+      parserVersion: "photo-0.8",
+    });
+  const dateReads = [
+    { value: date, confidence: dateLines[0].confidence, source: "full" },
+  ];
+  const dateBox = dateLines[0].bbox;
+  for (const cutoff of [70, 100, 130]) {
+    const region = [
+      (dateBox.x0 - 6) / image.width,
+      (dateBox.y0 - 6) / image.height,
+      (dateBox.x1 - dateBox.x0 + 12) / image.width,
+      (dateBox.y1 - dateBox.y0 + 12) / image.height,
+    ];
+    const pixels = textRegion(image, region, cutoff, 1);
+    if (!pixels) continue;
+    await worker.setParameters({
+      tessedit_pageseg_mode: "7",
+      tessedit_char_whitelist: "0123456789/.-",
+    });
+    const { data } = await worker.recognize(await encode(pixels));
+    check();
+    dateReads.push({
+      value: parsedDate(data.text),
+      confidence: data.confidence,
+      source: "green",
+    });
+  }
+  await worker.setParameters({
+    tessedit_pageseg_mode: "7",
+    tessedit_char_whitelist: "0123456789/.-",
+  });
+  const rawDate = await worker.recognize(
+    await encode(
+      colorRegion(image, [
+        (dateBox.x0 - 6) / image.width,
+        (dateBox.y0 - 6) / image.height,
+        (dateBox.x1 - dateBox.x0 + 12) / image.width,
+        (dateBox.y1 - dateBox.y0 + 12) / image.height,
+      ]),
+    ),
+  );
+  check();
+  dateReads.push({
+    value: parsedDate(rawDate.data.text),
+    confidence: rawDate.data.confidence,
+    source: "raw",
+  });
+  const dateChoice = consensus(
+      dateReads.filter((i) => i.confidence >= 75),
+      true,
+    ),
+    dateStable =
+      dateChoice.stable &&
+      new Set(
+        dateReads
+          .filter((i) => i.value === dateChoice.value && i.confidence >= 75)
+          .map((i) => i.source),
+      ).size >= 2;
+  const chosenDate = dateStable ? dateChoice.value : date;
+
+  const artistReads = [
+    { value: artist, confidence: fullArtist?.confidence || 0, source: "full" },
+  ];
+  for (const [channel, cutoff] of [
+    [1, 70],
+    [1, 100],
+    [0, 45],
+  ]) {
+    const pixels = textRegion(
+      image,
+      [0.06, (anchor + 110) / image.height, 0.44, 80 / image.height],
+      cutoff,
+      channel,
+    );
+    if (!pixels) continue;
+    await worker.setParameters({
+      tessedit_pageseg_mode: "7",
+      tessedit_char_whitelist: "",
+    });
+    const { data } = await worker.recognize(await encode(pixels));
+    check();
+    artistReads.push({
+      value: cleanJapanese(data.text),
+      confidence: data.confidence,
+      source: channel === 1 ? "green" : "red",
+    });
+  }
+  const artistChoice = consensus(artistReads),
+    artistStable = artistChoice.stable && artistChoice.value === artist;
   const fromFull = fullTitle ? cleanJapanese(fullTitle.text) : "",
     agree =
       titles.length === 2 &&
@@ -398,13 +559,13 @@ export async function readLegacyScreen(
     scoreStable = scores.length === 2 && scores[0] === scores[1];
   return {
     title,
-    artist,
-    date,
+    artist: artistChoice.stable ? artistChoice.value : artist,
+    date: chosenDate,
     score,
     evidence: {
-      date: !!date && supported,
+      date: !!date && dateStable && chosenDate === date && supported,
       title: !!(agree || matching) && !ambiguousPunctuation && supported,
-      artist: !!artist && (fullArtist?.confidence || 0) >= 60 && supported,
+      artist: !!artist && artistStable && supported,
       score: scoreStable && supported,
     },
     supported,
@@ -415,18 +576,69 @@ export async function readLegacyScreen(
       !(agree || matching) ||
       !title ||
       !artist ||
-      (fullArtist?.confidence || 0) < 60,
+      !artistStable ||
+      !dateStable ||
+      chosenDate !== date,
     parserVersion: "screen-0.3",
+    diagnostics: {
+      results: {
+        date: dateReads,
+        artist: artistReads,
+        title: [
+          {
+            value: fromFull,
+            confidence: fullTitle?.confidence || 0,
+            source: "full",
+          },
+          ...titles.map((t) => ({
+            value: t.text,
+            confidence: t.confidence,
+            source: "crop",
+          })),
+        ],
+      },
+    },
   };
 }
 
-export async function readPhoto(
+async function readSinglePhoto(
   worker,
   image,
   encode,
   progress = () => {},
   check = () => {},
 ) {
+  const frame = detectScreen(image);
+  const needsCorrection =
+    frame?.fitted &&
+    (() => {
+      const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+      const top = distance(frame[0], frame[1]),
+        bottom = distance(frame[3], frame[2]),
+        left = distance(frame[0], frame[3]),
+        right = distance(frame[1], frame[2]);
+      const ratio = (a, b) => Math.max(a, b) / Math.min(a, b);
+      return (
+        Math.max(
+          Math.abs(frame[1][1] - frame[0][1]) / top,
+          Math.abs(frame[2][1] - frame[3][1]) / bottom,
+        ) > 0.12 ||
+        ratio(top, bottom) > 1.18 ||
+        ratio(left, right) > 1.18 ||
+        Math.max(top, bottom) < image.width * 0.42
+      );
+    })();
+  // Avoid an extra resampling when the screen is already large and nearly frontal.
+  const upperFrame = needsCorrection ? rectify(image, frame) : image;
+  const upperFirst = await readUpperScreen(
+    worker,
+    upperFrame,
+    encode,
+    progress,
+    check,
+  );
+  check();
+  if (upperFirst) return { ...upperFirst, path: "geometry-upper" };
   const blue = detectScreen(image, "blue");
   let legacy;
   if (blue) {
@@ -437,16 +649,27 @@ export async function readPhoto(
       progress,
       check,
     );
-    check();
+    check({ ...legacy, unknown: true });
     if (legacy.unsupportedLayout)
       return (
-        (await readUpperScreen(worker, image, encode, progress, check, true)) ||
-        legacy
+        (await readUpperScreen(
+          worker,
+          upperFrame,
+          encode,
+          progress,
+          check,
+          true,
+        )) || legacy
       );
-    if (!legacy.unknown)
-      return { ...legacy, parserVersion: "photo-0.7", path: "blue" };
+    if (
+      legacy.supported &&
+      legacy.evidence?.score === true &&
+      ["title", "artist", "date", "score"].every((k) => legacy[k]) &&
+      !/[_|]/.test(legacy.title + legacy.artist)
+    )
+      return { ...legacy, parserVersion: "photo-0.8", path: "blue" };
   }
-  const colored = detectScreen(image);
+  const colored = frame;
   if (!colored)
     return (
       legacy || {
@@ -455,7 +678,7 @@ export async function readPhoto(
         date: "",
         score: "",
         unknown: true,
-        parserVersion: "photo-0.7",
+        parserVersion: "photo-0.8",
       }
     );
   const modern = await readScreen(
@@ -468,8 +691,14 @@ export async function readPhoto(
   check();
   if (modern.unsupportedLayout)
     return (
-      (await readUpperScreen(worker, image, encode, progress, check, true)) ||
-      modern
+      (await readUpperScreen(
+        worker,
+        upperFrame,
+        encode,
+        progress,
+        check,
+        true,
+      )) || modern
     );
   const evidence = {},
     values = {};
@@ -496,7 +725,13 @@ export async function readPhoto(
         /さん\s*$/.test(v),
     )
   ) {
-    const upper = await readUpperScreen(worker, image, encode, progress, check);
+    const upper = await readUpperScreen(
+      worker,
+      upperFrame,
+      encode,
+      progress,
+      check,
+    );
     return (
       upper || {
         title: "",
@@ -505,20 +740,58 @@ export async function readPhoto(
         score: "",
         unknown: true,
         unsupportedLayout: true,
-        parserVersion: "photo-0.7",
+        parserVersion: "photo-0.8",
       }
     );
   }
   if (conflict || !Object.values(evidence).every(Boolean)) {
-    const upper = await readUpperScreen(worker, image, encode, progress, check);
+    const upper = await readUpperScreen(
+      worker,
+      upperFrame,
+      encode,
+      progress,
+      check,
+    );
     if (upper) return upper;
   }
   return {
     ...values,
     unknown: conflict || !Object.values(evidence).every(Boolean),
-    parserVersion: "photo-0.7",
+    parserVersion: "photo-0.8",
     path: "combined",
+    supported: !!(legacy?.supported || modern.supported),
     evidence,
     diagnostics: { legacy, modern },
   };
+}
+
+export async function readPhoto(
+  worker,
+  image,
+  encode,
+  progress = () => {},
+  check = () => {},
+  options = {},
+) {
+  const primary = await readSinglePhoto(worker, image, encode, progress, check);
+  options.onCandidate?.(primary);
+  check();
+  if (
+    !options.detailImage ||
+    (check.remainingMs?.() ?? Infinity) < 2500 ||
+    (primary.layout &&
+      ["title", "artist", "date", "score"].every((k) => primary[k]))
+  )
+    return primary;
+  progress("元の解像度で読み取りを補っています");
+  const detail = await readSinglePhoto(
+    worker,
+    options.detailImage,
+    encode,
+    progress,
+    check,
+  );
+  const result = combinePhotoReads(primary, detail);
+  options.onCandidate?.(result);
+  return result;
 }

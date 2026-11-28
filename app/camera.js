@@ -44,7 +44,7 @@ export function mountCameraGuide(root, { signal, onCapture, onCancel }) {
     }),
     frame = make("div", null, { className: "camera-frame" });
   frame.setAttribute("aria-hidden", "true");
-  frame.append(make("span", "テレビ画面の四隅をこの枠に合わせる"));
+  frame.append(make("span", "画面全体を枠の内側に入れる"));
   box.append(video, frame);
   const status = make(
     "p",
@@ -116,7 +116,7 @@ export function mountCameraGuide(root, { signal, onCapture, onCancel }) {
       start.hidden = true;
       capture.hidden = false;
       status.textContent =
-        "テレビの表示部分だけを枠に合わせ、なるべく正面から撮影してください。枠内だけを読み取ります。";
+        "画面の四隅と文字が枠内にはっきり写るようにしてください。少し斜めでも読み取りを補正します。枠内だけを読み取ります。";
     } catch (e) {
       if (closed) return;
       stream?.getTracks().forEach((t) => t.stop());

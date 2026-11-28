@@ -86,7 +86,7 @@ export function anchorCrop(image, anchor, [x, y, w, h], scale = 240) {
 export function bonusFamily(text) {
   const compact = text.replace(/\s/g, "");
   const heart = /ハート/.test(compact),
-    gold = /感性/.test(compact);
+    gold = /感性|A[i1l].{0,8}ボーナス/iu.test(compact);
   return heart === gold ? "" : heart ? "heart" : "gold";
 }
 export function upperScore(text, decimalIndex) {
@@ -171,6 +171,39 @@ function choose(items, min = 40, single = 75) {
     .sort((a, b) => b.weight - a.weight || b.confidence - a.confidence);
   return ranked[0]?.value || "";
 }
+export function chooseUpperScore(items) {
+  const usual = choose(items, 30, 30);
+  if (usual) return usual;
+  // Tesseract sometimes reports confidence 0 for a digit-only normalized line.
+  // Keep a review-only candidate only when the physical decimal and digit count
+  // were verified and at least three thresholds agree without a rival reading.
+  const verified = items.filter((item) => item.decimalVerified && item.value);
+  if (
+    verified.length < 3 ||
+    new Set(verified.map((item) => item.value)).size !== 1 ||
+    new Set(verified.map((item) => item.cutoff)).size < 3
+  )
+    return "";
+  return verified[0].value;
+}
+export function upperTextCorroborated(items) {
+  const chosen = choose(items, 75, 90);
+  if (
+    !chosen ||
+    items.some(
+      (item) => item.value && item.value !== chosen && item.confidence >= 75,
+    )
+  )
+    return false;
+  const matches = items.filter(
+    (item) => item.value === chosen && item.confidence >= 75,
+  );
+  return (
+    new Set(matches.map((item) => item.source.split("/")[0])).size >= 2 &&
+    new Set(matches.map((item) => item.source.split("/").slice(0, 2).join("/")))
+      .size >= 3
+  );
+}
 export async function readUpperScreen(
   worker,
   image,
@@ -184,6 +217,30 @@ export async function readUpperScreen(
     .map((c) => findLargeScore(image, c))
     .filter(Boolean)
     .sort((a, b) => b.rank - a.rank);
+  const support = (a) =>
+    anchors.filter(
+      (b) =>
+        Math.abs(a.left - b.left) < a.height * 0.2 &&
+        Math.abs(a.top - b.top) < a.height * 0.2 &&
+        Math.min(a.height, b.height) / Math.max(a.height, b.height) > 0.8,
+    ).length;
+  const structure = new Map(
+    anchors.map((a) => {
+      const crop = anchorCrop(image, a, [-0.12, -0.12, 4.15, 1.32]);
+      return [
+        a,
+        [60, 100, 160].filter((c) =>
+          normalizeScore(cropRegion(crop, [0, 0, 1, 1], c, 20, 0)),
+        ).length,
+      ];
+    }),
+  );
+  anchors.sort(
+    (a, b) =>
+      Number(structure.get(b) > 0) - Number(structure.get(a) > 0) ||
+      support(b) - support(a) ||
+      b.rank - a.rank,
+  );
   const anchor = anchors[0];
   if (!anchor) return null;
   if (aligned) anchor.slope = 0;
@@ -209,6 +266,7 @@ export async function readUpperScreen(
     modeReads = [];
   for (const input of [
     bonus,
+    ...[60, 100, 130].map((c) => cropRegion(bonus, [0, 0, 1, 1], c, 20, 1)),
     ...[35, 45, 60, 80, 120, 160, 200].map((c) =>
       cropRegion(bonus, [0, 0, 1, 1], c, 20, 0),
     ),
@@ -218,8 +276,41 @@ export async function readUpperScreen(
     family = bonusFamily(data.text);
     if (family) break;
   }
-  if (!family && !bonusDetected) return null;
+  const inferred = !family && !bonusDetected;
+  // A warm large-score font plus two metadata rows above it is also a layout signal.
+  // This path remains review-only and must be corroborated after reading the fields.
+  if (inferred && anchor.type !== "gold") return null;
   if (family && family !== anchor.type) return null; // Color and label disagreement must not pick a template.
+  if (inferred) {
+    // Reject decorative warm shapes before the expensive full template passes.
+    // Metadata must appear in both rows above the large digits.
+    for (const box of [
+      [-0.05, -0.9, 4, 0.4],
+      [-0.05, -0.5, 4, 0.3],
+    ]) {
+      const raw = anchorCrop(image, anchor, box);
+      let textFound = false;
+      for (const [channel, cutoff] of [
+        [1, 60],
+        [0, 80],
+      ]) {
+        if ((check.remainingMs?.() ?? Infinity) < 1000) break;
+        const pixels = textRegion(raw, [0, 0, 1, 1], cutoff, channel);
+        if (!pixels) continue;
+        const data = await recognize(pixels, "7"),
+          value = cleanUpperText(data);
+        if (
+          data.confidence >= 50 &&
+          value.length <= 80 &&
+          !/^(ゲスト|前回|最高|全国平均|分析レポート)$/.test(value)
+        ) {
+          textFound = true;
+          break;
+        }
+      }
+      if (!textFound) return null;
+    }
+  }
   family ||= anchor.type;
   const results = { score: [], title: [], artist: [], date: [] };
   progress("画面に合わせて総合点を読み取り中");
@@ -242,9 +333,26 @@ export async function readUpperScreen(
         value: upperScore(data.text, pixels.decimalIndex),
         confidence: data.confidence,
         source: kind,
+        cutoff,
+        decimalVerified:
+          kind === "normalized" && Number.isInteger(pixels.decimalIndex),
         text: data.text,
       });
     }
+  }
+  if (!inferred) {
+    const partialScore = chooseUpperScore(results.score);
+    if (partialScore)
+      check({
+        title: "",
+        artist: "",
+        date: "",
+        score: partialScore,
+        unknown: true,
+        supported: true,
+        layout: family === "gold" ? "gold-bonus" : "heart-bonus",
+        parserVersion: "photo-0.8",
+      });
   }
   const boxes =
     family === "gold"
@@ -258,31 +366,43 @@ export async function readUpperScreen(
           artist: [-0.2, -0.36, 3.8, 0.23],
           date: [1.35, 1.1, 0.95, 0.32],
         };
-  for (const field of ["title", "artist", "date"]) {
-    progress(
-      field === "title"
-        ? "画面に合わせて曲名を読み取り中"
-        : field === "artist"
-          ? "画面に合わせてアーティストを読み取り中"
-          : "画面に合わせて日付を読み取り中",
-    );
-    const raw = anchorCrop(image, anchor, boxes[field]);
-    for (const [channel, cutoff] of [
-      [0, 25],
-      [0, 35],
-      [0, 45],
-      [0, 60],
-      [0, 80],
-      [0, 100],
-      [0, 120],
-      [0, 160],
-      [0, 200],
-      [1, 60],
-      [1, 100],
-      [1, 130],
-      [1, 160],
-    ]) {
-      const pixels = textRegion(raw, [0, 0, 1, 1], cutoff, channel);
+  const fields = ["title", "artist", "date"],
+    rawFields = Object.fromEntries(
+      fields.map((field) => [field, anchorCrop(image, anchor, boxes[field])]),
+    ),
+    resolved = new Set();
+  // Visit every field before refining any one of them, so a deadline leaves a
+  // useful whole result. Only independent color channels can end refinement.
+  for (const [channel, cutoff] of [
+    [1, 100],
+    [0, 80],
+    [1, 60],
+    [0, 160],
+    [0, 45],
+    [1, 130],
+    [0, 25],
+    [0, 35],
+    [0, 60],
+    [0, 100],
+    [0, 120],
+    [0, 200],
+    [1, 160],
+  ]) {
+    for (const field of fields) {
+      if (resolved.has(field)) continue;
+      progress(
+        field === "title"
+          ? "画面に合わせて曲名を読み取り中"
+          : field === "artist"
+            ? "画面に合わせてアーティストを読み取り中"
+            : "画面に合わせて日付を読み取り中",
+      );
+      const pixels = textRegion(
+        rawFields[field],
+        [0, 0, 1, 1],
+        cutoff,
+        channel,
+      );
       if (!pixels) continue;
       for (const mode of field === "date" ? ["7"] : ["7", "13"]) {
         const data = await recognize(
@@ -297,6 +417,24 @@ export async function readUpperScreen(
           text: data.text,
         });
       }
+      if (upperTextCorroborated(results[field])) resolved.add(field);
+      const partial = Object.fromEntries(
+        Object.entries(results).map(([k, items]) => [
+          k,
+          k === "score"
+            ? chooseUpperScore(items)
+            : choose(items, k === "title" ? 30 : 40, 75),
+        ]),
+      );
+      if (!inferred || (partial.score && partial.title && partial.artist))
+        check({
+          ...partial,
+          diagnostics: { results },
+          unknown: true,
+          supported: true,
+          layout: family === "gold" ? "gold-bonus" : "heart-bonus",
+          parserVersion: "photo-0.8",
+        });
     }
   }
   if (family === "heart") {
@@ -331,7 +469,7 @@ export async function readUpperScreen(
   }
   let panel = null,
     alignedResult = null;
-  if (!aligned) {
+  if (!aligned && (check.remainingMs?.() ?? Infinity) > 3500) {
     panel = scorePanel(image, anchor);
     if (panel) {
       progress("採点欄の傾きを補正して読み直し中");
@@ -383,13 +521,25 @@ export async function readUpperScreen(
   const values = Object.fromEntries(
     Object.entries(results).map(([k, v]) => [
       k,
-      choose(
-        v,
-        k === "score" || k === "title" ? 30 : 40,
-        k === "score" ? 30 : 75,
-      ),
+      k === "score"
+        ? chooseUpperScore(v)
+        : choose(v, k === "title" ? 30 : 40, 75),
     ]),
   );
+  if (inferred) {
+    const uiLabel = /^(ゲスト|前回|前々回|最高|全国平均|分析レポート)$/u;
+    if (
+      !values.title ||
+      !values.artist ||
+      !values.score ||
+      uiLabel.test(values.title) ||
+      uiLabel.test(values.artist) ||
+      results.score.filter(
+        (i) => i.value === values.score && i.confidence >= 60,
+      ).length < 2
+    )
+      return null;
+  }
   // New templates remain review-only while tested on a small set of supplied examples.
   // Unreadable dates are never completed from the current date, neighboring photos, or a song dictionary.
   return {
@@ -397,8 +547,9 @@ export async function readUpperScreen(
     unknown: true,
     supported: true,
     reviewLayout: true,
+    inferredLayout: inferred,
     layout: family === "gold" ? "gold-bonus" : "heart-bonus",
-    parserVersion: "photo-0.7",
+    parserVersion: "photo-0.8",
     evidence: { score: false, title: false, artist: false, date: false },
     diagnostics: { anchor, modeReads, results, panel },
   };
