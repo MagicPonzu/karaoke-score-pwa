@@ -28,7 +28,7 @@ export function histogram(bins) {
   const total = bins.reduce((sum, bin) => sum + bin.count, 0);
   if (!total) {
     figure.append(
-      el("p", "確認済みの点数がありません。", { className: "muted" }),
+      el("p", "表示できる点数がありません。", { className: "muted" }),
     );
     return figure;
   }

@@ -14,7 +14,7 @@ export function mountStatistics(
     .querySelector("h1")
     .append(
       help(
-        "平均・ランキングは確認済みの点数から計算します。ランキングは歌唱1回ごとに上位・下位3件です。同点は同順位とし、新しい日付を先に表示します。平均は歌唱1回ずつを同じ重みで計算します。回数には未確認の記録も含み、歌った日数は日付がある記録から数えます。",
+        "平均は歌唱1回ずつの単純平均です。ランキングには同じ曲の複数回の歌唱も入ります。",
         "データの計算方法",
       ),
     );
@@ -124,7 +124,7 @@ export function mountStatistics(
       }
       if (!rows.length)
         box.append(
-          el("p", "確認済みの点数がありません。", { className: "muted" }),
+          el("p", "表示できる点数がありません。", { className: "muted" }),
         );
       else box.append(list);
       content.append(box);

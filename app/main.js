@@ -253,10 +253,7 @@ function songs({ restore = false, focusId = null } = {}) {
   root
     .querySelector("h1")
     .append(
-      help(
-        "点数は新しい歌唱ほど重く計算しています。確認が済んでいない記録は計算に含めません。",
-        "一覧の点数",
-      ),
+      help("一覧の点数は、新しい歌唱ほど重く計算した平均です。", "一覧の点数"),
     );
   const search = el("input", null, {
     type: "search",
@@ -273,16 +270,8 @@ function songs({ restore = false, focusId = null } = {}) {
     categoryFilter = categorySelect.value;
     changeListPreference({ categoryFilter }, "category-filter");
   };
-  const quick = el("div", null, { className: "quick-filter" });
-  quick.append(
-    el("label", "カテゴリ", { htmlFor: categorySelect.id }),
-    categorySelect,
-  );
   const controls = fold("並び替え・絞り込み");
-  controls.open =
-    (Boolean(focusId) && focusId !== "category-filter") ||
-    !!filter ||
-    listOptionsOpen;
+  controls.open = Boolean(focusId) || !!filter || listOptionsOpen;
   controls.ontoggle = () => {
     listOptionsOpen = controls.open;
   };
@@ -316,7 +305,14 @@ function songs({ restore = false, focusId = null } = {}) {
   const fields = el("div", null, { className: "filter-fields" });
   const sortLabel = el("label", "並び順", { htmlFor: "sort" }),
     artistLabel = el("label", "アーティスト", { htmlFor: "artist-filter" });
-  fields.append(sortLabel, sortSelect, artistLabel, select);
+  fields.append(
+    sortLabel,
+    sortSelect,
+    artistLabel,
+    select,
+    el("label", "カテゴリ", { htmlFor: categorySelect.id }),
+    categorySelect,
+  );
   controls.append(fields);
   const list = el("div", null, { className: "song-list" });
   const paint = () => {
@@ -380,7 +376,7 @@ function songs({ restore = false, focusId = null } = {}) {
     searchTerm = search.value;
     paint();
   };
-  root.append(search, quick, controls, list);
+  root.append(search, controls, list);
   paint();
   if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
   if (restore)
@@ -452,7 +448,7 @@ function details(id) {
   });
   title.append(
     help(
-      "右端の編集から内容を変更できます。同じ日に複数歌ったときは、下の「曲の設定」から順番を変更できます。",
+      "同じ日に複数歌ったときは、「曲の設定」から歌った順番を変更できます。",
       "歌唱記録",
     ),
   );
@@ -554,12 +550,6 @@ function details(id) {
         "text-button",
       ),
     );
-  options.append(
-    help(
-      "J-pop・ボカロ・アニソン・その他から選べます。未設定の曲は未分類として表示します。",
-      "カテゴリ",
-    ),
-  );
   root.append(options);
 }
 
@@ -1148,12 +1138,7 @@ function settingsView() {
   const data = section(el("h2", "記録の持ち運び"));
   data
     .querySelector("h2")
-    .append(
-      help(
-        "端末を替えるときや記録の控えを残すときに使います。記録は端末間で自動同期されません。",
-        "記録の持ち運び",
-      ),
-    );
+    .append(help("記録は端末間で自動同期されません。", "記録の持ち運び"));
   data.append(button("記録をファイルに保存", exportData, "primary"));
   appendBackupDownload(data);
   if (lastExport)

@@ -1,5 +1,5 @@
 import { validDate } from "./domain.js";
-import { el, help, scoreNode } from "./ui.js";
+import { el, scoreNode } from "./ui.js";
 const ns = "http://www.w3.org/2000/svg";
 const svgNode = (tag, attrs = {}, text = null) => {
   const node = document.createElementNS(ns, tag);
@@ -56,17 +56,11 @@ export function trendScale(points) {
 export function scoreTrend(records) {
   const box = el("section", null, { className: "score-trend" });
   const heading = el("h2", "点数の推移");
-  heading.append(
-    help(
-      "確認済みの歌唱を、日付と同日の順番で古い順に並べています。横軸はその1回目からの回数です。未確認の記録は含みません。",
-      "点数の推移",
-    ),
-  );
   box.append(heading);
   const points = scoreSeries(records);
   if (!points.length) {
     box.append(
-      el("p", "確認済みの記録が増えると、ここに推移が表示されます。", {
+      el("p", "推移を表示できる記録がありません。", {
         className: "muted",
       }),
     );
