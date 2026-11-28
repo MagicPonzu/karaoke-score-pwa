@@ -1,3 +1,4 @@
+import { scoreTrend } from "./score-trend.js";
 import {
   average,
   saveRecord,
@@ -408,6 +409,18 @@ function dataView({ restore = false } = {}) {
     });
 }
 
+function recordScoreLine(prefix, record) {
+  const line = el("p", prefix);
+  line.append(
+    scoreNode(
+      record.scoreMilli === null ? null : record.scoreMilli / 1000,
+      "score-inline",
+    ),
+    document.createTextNode("点"),
+  );
+  return line;
+}
+
 function details(id) {
   tab = songOrigin === "data" ? "data" : "songs";
   renderNav();
@@ -433,6 +446,7 @@ function details(id) {
         (b.sungDate || "").localeCompare(a.sungDate || "") ||
         (b.sameDayOrder || 0) - (a.sameDayOrder || 0),
     );
+  root.append(scoreTrend(records));
   const title = el("h2", `歌唱記録 ${records.length}回`, {
     className: "history-heading",
   });
@@ -451,10 +465,9 @@ function details(id) {
       p.sungDate ? p.sungDate.replaceAll("-", "/") : "日付なし",
       { className: "history-date" },
     );
-    const points = el(
-      "span",
-      p.scoreMilli === null ? "—" : (p.scoreMilli / 1000).toFixed(3),
-      { className: "score history-score" },
+    const points = scoreNode(
+      p.scoreMilli === null ? null : p.scoreMilli / 1000,
+      "history-score",
     );
     const editButton = button(
       "編集",
@@ -560,7 +573,7 @@ function review() {
     root.append(
       section(
         el("h2", label(p)),
-        el("p", `${p.sungDate || "日付不明"} / ${format(p)}`),
+        recordScoreLine(`${p.sungDate || "日付不明"} / `, p),
         el("p", explain(p)),
         button("確認・修正する", () => edit(p.id, { kind: "review" })),
       ),
@@ -737,9 +750,10 @@ function resultView(p, elapsed, timedOut, unsupported = false, layout = "") {
   const card = section(
     el("h2", p.titleCandidate || "曲名なし"),
     el("p", p.artistCandidate || "アーティストなし", { className: "muted" }),
-    el("p", p.scoreMilli === null ? "—" : (p.scoreMilli / 1000).toFixed(3), {
-      className: "score result-score",
-    }),
+    scoreNode(
+      p.scoreMilli === null ? null : p.scoreMilli / 1000,
+      "result-score",
+    ),
     el("p", p.sungDate?.replaceAll("-", "/") || "日付なし", {
       className: "muted",
     }),
@@ -956,7 +970,7 @@ function edit(id, origin = null) {
       )
       .forEach((q) =>
         form.append(
-          el("p", `${label(q)} / ${q.sungDate || "日付不明"} / ${format(q)}`),
+          recordScoreLine(`${label(q)} / ${q.sungDate || "日付不明"} / `, q),
         ),
       );
     const l = el("label", null);
@@ -1078,7 +1092,7 @@ function orderView(songId, date, after = () => details(songId)) {
     root.append(el("p", `${date}：古い順に上から並べてください。`));
     ids.forEach((id, i) => {
       const p = state.performances.find((p) => p.id === id);
-      const card = section(el("p", `${i + 1}番目 / ${format(p)}`));
+      const card = section(recordScoreLine(`${i + 1}番目 / `, p));
       for (const [title, delta] of [
         ["上へ", -1],
         ["下へ", 1],

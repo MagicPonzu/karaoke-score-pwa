@@ -58,8 +58,8 @@ export function help(text, label) {
   return node;
 }
 
-export function scoreNode(value) {
-  const node = el("span", null, { className: "score" });
+export function scoreNode(value, className = "") {
+  const node = el("span", null, { className: "score " + className });
   if (value === null) node.textContent = "—";
   else {
     const [whole, fraction] = value.toFixed(3).split(".");

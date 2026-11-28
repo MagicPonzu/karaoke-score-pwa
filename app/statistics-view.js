@@ -4,7 +4,6 @@ import { el, button, section, fold, help, scoreNode } from "./ui.js";
 import { statistics } from "./statistics.js";
 import { categoryFilterOptions, categoryLabel } from "./categories.js";
 
-const number = (value) => (value === null ? "—" : value.toFixed(3));
 const date = (value) => value?.replaceAll("-", "/") || "日付なし";
 export function mountStatistics(
   parent,
@@ -42,7 +41,11 @@ export function mountStatistics(
         el("th", item.label, { scope: "row" }),
         el("td", String(item.count)),
         el("td", String(item.songCount)),
-        el("td", number(item.mean)),
+        (() => {
+          const cell = el("td");
+          cell.append(scoreNode(item.mean, "score-inline"));
+          return cell;
+        })(),
       );
       body.append(row);
     }
@@ -86,7 +89,7 @@ export function mountStatistics(
     }
     content.append(grid);
     for (const [title, rows] of [
-      ["トップ3", stats.rankings.top],
+      ["ベスト3", stats.rankings.top],
       ["ワースト3", stats.rankings.worst],
     ]) {
       const box = section(el("h2", title));
@@ -243,7 +246,9 @@ export function mountStatistics(
           ["最低", song.min],
         ]) {
           const cell = el("span");
-          cell.append(el("small", label), el("strong", number(value)));
+          const valueNode = el("strong");
+          valueNode.append(scoreNode(value, "score-inline"));
+          cell.append(el("small", label), valueNode);
           values.append(cell);
         }
         row.append(title, values);

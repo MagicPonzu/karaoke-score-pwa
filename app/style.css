@@ -1070,3 +1070,56 @@ input[type="date"]::-webkit-date-and-time-value {
   font-size: 0.65rem;
   margin-top: 0.15rem;
 }
+
+.score-fraction {
+  font-size: 0.7em;
+}
+.score.score-inline {
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+}
+.score-trend {
+  padding: 0.8rem;
+}
+.score-trend h2 {
+  font-size: 0.95rem;
+  margin-bottom: 0.35rem;
+}
+.trend-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 360 / 240;
+}
+.trend-line {
+  fill: none;
+  stroke: var(--chart-series-0);
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+.trend-point {
+  fill: var(--chart-series-0);
+  stroke: var(--panel);
+  stroke-width: 1.5;
+  cursor: pointer;
+}
+.trend-point.is-selected {
+  fill: var(--chart-selected);
+  stroke-width: 2;
+  r: 5;
+}
+.trend-caption {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.trend-caption > span:first-child {
+  color: var(--sub);
+  font-size: 0.8rem;
+}
+.trend-score {
+  font-size: 1.5rem;
+}
