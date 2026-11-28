@@ -22,6 +22,8 @@ export function mountUpdateControls(parent, updates, canApply) {
     },
   );
   const box = section(el("h2", "アプリ"));
+  const actions = el("div", null, { className: "actions" });
+  actions.append(check, apply);
   box.append(actions, status);
   const photo = fold("写真の読み取りが使えないとき");
   photo.append(

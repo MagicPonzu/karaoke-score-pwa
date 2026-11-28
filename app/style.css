@@ -1123,3 +1123,23 @@ input[type="date"]::-webkit-date-and-time-value {
 .trend-score {
   font-size: 1.5rem;
 }
+
+nav button {
+  display: grid;
+  place-items: center;
+  min-height: 48px;
+  padding: 0.6rem 0.15rem;
+}
+nav button svg {
+  display: block;
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+nav button[aria-current] svg {
+  stroke-width: 2.2;
+}

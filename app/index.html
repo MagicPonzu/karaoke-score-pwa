@@ -25,10 +25,32 @@
     <p id="notice" role="status" aria-live="polite"></p>
     <main id="app"></main>
     <nav aria-label="メイン">
-      <button data-tab="songs">曲一覧</button
-      ><button data-tab="import">記録する</button
-      ><button data-tab="data">データ</button
-      ><button data-tab="settings">設定</button>
+      <button data-tab="songs" aria-label="曲一覧" title="曲一覧">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M14 4v12.5M14 4l6-1v4l-6 1M4 6h6M4 10h6M4 14h4" />
+          <ellipse cx="11" cy="17" rx="3" ry="2.5" />
+        </svg>
+      </button>
+      <button data-tab="import" aria-label="記録する" title="記録する">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <rect x="4" y="3" width="16" height="18" rx="3" />
+          <path d="M12 7v10M7 12h10" />
+        </svg>
+      </button>
+      <button data-tab="data" aria-label="データ" title="データ">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path d="M4 4v16h17M8 15V11M13 15V7M18 15V4" />
+        </svg>
+      </button>
+      <button data-tab="settings" aria-label="設定" title="設定">
+        <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <path
+            d="m9 3-.5 2-2 1L4.5 6 3 8.5l1.5 1.5v3L3 14.5 4.5 17l2-.1 2 1L9 20h3l.5-2.1 2-1 2 .1 1.5-2.5L16.5 13v-3L18 8.5 16.5 6l-2 .1-2-1L12 3Z"
+            transform="translate(1.5 .5)"
+          />
+          <circle cx="12" cy="12" r="3" />
+        </svg>
+      </button>
     </nav>
   </body>
 </html>
