@@ -5,6 +5,7 @@ import {
   compact,
   backup,
   reasons,
+  editSong,
 } from "./domain.js";
 import { read, write } from "./store.js";
 import { recognize } from "./ocr.js";
@@ -286,12 +287,15 @@ function songs({ restore = false, focusId = null } = {}) {
       const row = button("", () => openSong(song.id), "song");
       row.dataset.songId = song.id;
       const identity = el("span", null, { className: "song-identity" });
-      identity.append(el("strong", song.title), el("small", song.artist));
-      const values = el("span", null, { className: "song-values" });
-      values.append(
+      identity.append(
         el("span", categoryLabel(song.category), {
           className: "category category-" + (song.category || "none"),
         }),
+        el("strong", song.title),
+        el("small", song.artist),
+      );
+      const values = el("span", null, { className: "song-values" });
+      values.append(
         scoreNode(song.avg),
         el("small", `歌唱回数：${song.ps.length}回`, {
           className: "song-count",
@@ -334,7 +338,13 @@ function details(id) {
   const song = state.songs.find((song) => song.id === id);
   if (!song) return render();
   heading(song.title);
-  const back = button("‹ 曲一覧", backToSongs, "text-button back-button");
+  const back = button(
+    "‹ 曲一覧",
+    async () => {
+      if (await leave()) backToSongs();
+    },
+    "text-button back-button",
+  );
   root.prepend(back);
   root.append(el("p", song.artist, { className: "song-artist" }));
   const records = state.performances
@@ -383,29 +393,62 @@ function details(id) {
   }
   root.append(history);
   const options = fold("曲の設定");
+  const form = el("form", null, { noValidate: true });
+  const name = el("input", null, {
+    id: "song-title",
+    value: song.title,
+    maxLength: 1000,
+  });
+  const artist = el("input", null, {
+    id: "song-artist",
+    value: song.artist,
+    maxLength: 1000,
+  });
   const category = el("select", null, { id: "song-category" });
-  for (const [value, name] of categoryOptions)
-    category.append(el("option", name, { value }));
+  for (const [value, title] of categoryOptions)
+    category.append(el("option", title, { value }));
   category.value = song.category || "";
-  category.onchange = async () => {
-    category.disabled = true;
+  const error = el("p", "", { className: "error", role: "alert" });
+  const submit = el("button", "曲情報を保存", {
+    type: "submit",
+    className: "primary",
+  });
+  form.append(
+    el("label", "曲名", { htmlFor: name.id }),
+    name,
+    el("label", "アーティスト", { htmlFor: artist.id }),
+    artist,
+    el("label", "カテゴリ", { htmlFor: category.id }),
+    category,
+    error,
+    submit,
+  );
+  form.oninput = () => {
+    dirty = true;
+  };
+  form.onchange = () => {
+    dirty = true;
+  };
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    submit.disabled = true;
     try {
-      const data = structuredClone(state);
-      const target = data.songs.find((s) => s.id === id);
-      if (category.value) target.category = category.value;
-      else delete target.category;
-      await commit(data);
-    } catch (error) {
-      category.value = state.songs.find((s) => s.id === id)?.category || "";
-      say(error.message);
+      await commit(
+        editSong(state, id, {
+          title: name.value,
+          artist: artist.value,
+          category: category.value,
+        }),
+      );
+      say("曲情報を保存しました。");
+      details(id);
+    } catch (e) {
+      error.textContent = e.message;
     } finally {
-      category.disabled = false;
+      submit.disabled = false;
     }
   };
-  options.append(
-    el("label", "カテゴリ", { htmlFor: "song-category" }),
-    category,
-  );
+  options.append(form);
   const dates = [
     ...new Set(records.map((p) => p.sungDate).filter(Boolean)),
   ].filter((date) => records.filter((p) => p.sungDate === date).length > 1);
@@ -413,7 +456,9 @@ function details(id) {
     options.append(
       button(
         date.replaceAll("-", "/") + " の順番",
-        () => orderView(id, date),
+        async () => {
+          if (await leave()) orderView(id, date);
+        },
         "text-button",
       ),
     );
@@ -1086,6 +1131,13 @@ async function showAppendReview(payload, current = null, message = "") {
       `すでに取り込んだ同じ記録は${merged.skipped}件です。同じ識別情報の記録は現在の編集を優先し、上書きしません。`,
     ),
   );
+  if (merged.categoryUpdates)
+    root.append(
+      el(
+        "p",
+        `${merged.categoryUpdates}曲のカテゴリを反映します。設定済みのカテゴリはそのまま残します。`,
+      ),
+    );
   if (merged.orderGroups)
     root.append(
       el(
@@ -1140,8 +1192,8 @@ async function showAppendReview(payload, current = null, message = "") {
         lastExport = null;
         say(
           result.status === "unchanged"
-            ? "このファイルの記録はすでに取り込まれています。"
-            : `${merged.added}件の記録を追加しました。`,
+            ? "反映できる変更はありませんでした。"
+            : `${merged.added}件の記録を追加しました。${merged.categoryUpdates ? "カテゴリを" + merged.categoryUpdates + "曲に反映しました。" : ""}`,
         );
         render();
       },

@@ -348,3 +348,31 @@ export const backup = (data) => ({
   songs: data.songs,
   performances: data.performances,
 });
+
+// Rename the song as a whole, keeping every performance and its identity.
+export function editSong(current, id, input) {
+  const title = input.title.trim(),
+    artist = input.artist.trim(),
+    category = input.category;
+  if (!title || !artist) throw Error("曲名とアーティストを入力してください。");
+  if (title.length > 1000 || artist.length > 1000)
+    throw Error("曲名とアーティストは1000文字以内で入力してください。");
+  if (!validCategory(category)) throw Error("カテゴリを選び直してください。");
+  const data = structuredClone(current),
+    song = data.songs.find((s) => s.id === id);
+  if (!song) throw Error("曲が見つかりません。曲一覧を開き直してください。");
+  const normalizedKey = key(title, artist);
+  if (data.songs.some((s) => s.id !== id && s.normalizedKey === normalizedKey))
+    throw Error(
+      "同じ曲名とアーティストの曲が登録されています。別の名前で保存してください。",
+    );
+  Object.assign(song, { title, artist, normalizedKey });
+  if (category) song.category = category;
+  else delete song.category;
+  for (const record of data.performances.filter((p) => p.songId === id)) {
+    record.titleCandidate = title;
+    record.artistCandidate = artist;
+    record.updatedAt = new Date().toISOString();
+  }
+  return data;
+}

@@ -14,9 +14,14 @@ export function mergeRecords(current, incoming) {
     data.songs.map((song) => [song.normalizedKey, song]),
   );
   const currentRecords = new Set(data.performances.map((record) => record.id));
+  let categoryUpdates = 0;
   for (const song of incoming.songs) {
     const match = knownSongs.get(song.normalizedKey);
     if (match) {
+      if (!match.category && song.category) {
+        match.category = song.category;
+        categoryUpdates++;
+      }
       songIds.set(song.id, match.id);
       continue;
     }
@@ -85,6 +90,7 @@ export function mergeRecords(current, incoming) {
   return {
     data,
     added: addedRecords.length,
+    categoryUpdates,
     skipped,
     orderGroups: overlapGroups.size,
     duplicates,
@@ -95,7 +101,8 @@ export async function attemptAppend(plan, { read, write }) {
   const current = await read();
   if (current.dataRevision !== plan.revision)
     return { status: "changed", current };
-  if (!plan.added) return { status: "unchanged", state: current };
+  if (!plan.added && !plan.categoryUpdates)
+    return { status: "unchanged", state: current };
   try {
     return { status: "appended", state: await write(plan.revision, plan.data) };
   } catch (error) {
