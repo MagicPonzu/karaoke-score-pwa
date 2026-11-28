@@ -56,3 +56,28 @@ export function help(text, label) {
   node.append(toggle, panel);
   return node;
 }
+
+export function scoreNode(value) {
+  const node = el("span", null, { className: "score" });
+  if (value === null) node.textContent = "—";
+  else {
+    const [whole, fraction] = value.toFixed(3).split(".");
+    node.append(
+      document.createTextNode(whole),
+      el("span", "." + fraction, { className: "score-fraction" }),
+    );
+  }
+  return node;
+}
+export function compareSongRows(a, b, sort) {
+  return (
+    (sort === "count"
+      ? b.ps.length - a.ps.length
+      : sort === "score"
+        ? (b.avg ?? -1) - (a.avg ?? -1)
+        : 0) ||
+    a.artist.localeCompare(b.artist, "ja") ||
+    a.title.localeCompare(b.title, "ja") ||
+    a.id.localeCompare(b.id)
+  );
+}

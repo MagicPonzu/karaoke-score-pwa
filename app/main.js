@@ -9,7 +9,15 @@ import {
 import { read, write } from "./store.js";
 import { recognize } from "./ocr.js";
 import { mountCameraGuide } from "./camera.js";
-import { el, button as actionButton, section, help, fold } from "./ui.js";
+import {
+  el,
+  button as actionButton,
+  section,
+  help,
+  fold,
+  scoreNode,
+  compareSongRows,
+} from "./ui.js";
 import { createUpdates, createReloadGuard } from "./updates.js";
 import { mountUpdateControls } from "./updates-view.js";
 import { categoryLabel, categoryOptions } from "./categories.js";
@@ -114,7 +122,9 @@ function heading(text, { scroll = true } = {}) {
 }
 async function refresh() {
   state = await read();
-  sort = state.settings?.sort === "artist" ? "artist" : "score";
+  sort = ["score", "artist", "count"].includes(state.settings?.sort)
+    ? state.settings.sort
+    : "score";
   filter =
     typeof state.settings?.artistFilter === "string"
       ? state.settings.artistFilter
@@ -225,6 +235,7 @@ function songs({ restore = false, focusId = null } = {}) {
   const sortSelect = el("select", null, { id: "sort" });
   for (const [value, title] of [
     ["score", "点数順"],
+    ["count", "歌唱回数が多い順"],
     ["artist", "アーティスト順"],
   ])
     sortSelect.append(el("option", title, { value }));
@@ -270,13 +281,7 @@ function songs({ restore = false, focusId = null } = {}) {
               .toLocaleLowerCase("ja")
               .includes(query)),
       )
-      .sort(
-        (a, b) =>
-          (sort === "score" ? (b.avg ?? -1) - (a.avg ?? -1) : 0) ||
-          a.artist.localeCompare(b.artist, "ja") ||
-          a.title.localeCompare(b.title, "ja") ||
-          a.id.localeCompare(b.id),
-      );
+      .sort((a, b) => compareSongRows(a, b, sort));
     for (const song of items) {
       const row = button("", () => openSong(song.id), "song");
       row.dataset.songId = song.id;
@@ -287,9 +292,7 @@ function songs({ restore = false, focusId = null } = {}) {
         el("span", categoryLabel(song.category), {
           className: "category category-" + (song.category || "none"),
         }),
-        el("span", song.avg === null ? "—" : song.avg.toFixed(3), {
-          className: "score",
-        }),
+        scoreNode(song.avg),
         el("small", `歌唱回数：${song.ps.length}回`, {
           className: "song-count",
         }),
