@@ -18,10 +18,17 @@ import {
   fold,
   scoreNode,
   compareSongRows,
+  latestSungDate,
 } from "./ui.js";
 import { createUpdates, createReloadGuard } from "./updates.js";
 import { mountUpdateControls } from "./updates-view.js";
-import { categoryLabel, categoryOptions } from "./categories.js";
+import { mountStatistics } from "./statistics-view.js";
+import {
+  categoryLabel,
+  categoryOptions,
+  categoryMatches,
+  categoryFilterOptions,
+} from "./categories.js";
 import { recordInputErrors, entryDate } from "./form-fields.js";
 import { readBackup, backupRequired, attemptRestore } from "./backups.js";
 import { createBackupDownload } from "./backup-export.js";
@@ -42,11 +49,16 @@ let state,
   ocrReady = false,
   sort = "score",
   filter = "",
+  categoryFilter = "all",
+  songOrigin = "songs",
   searchTerm = "",
   listOptionsOpen = false,
   lastExport = null,
   resultDraft = null,
   cameraSession = null;
+const dataPreferences = { category: "all", query: "", sort: "count" };
+let dataScroll = 0,
+  dataFocusId = null;
 let noticeTimer;
 const say = (m) => {
   clearTimeout(noticeTimer);
@@ -123,9 +135,16 @@ function heading(text, { scroll = true } = {}) {
 }
 async function refresh() {
   state = await read();
-  sort = ["score", "artist", "count"].includes(state.settings?.sort)
+  sort = ["score", "artist", "count", "recent", "oldest"].includes(
+    state.settings?.sort,
+  )
     ? state.settings.sort
     : "score";
+  categoryFilter = categoryFilterOptions.some(
+    ([value]) => value === state.settings?.categoryFilter,
+  )
+    ? state.settings.categoryFilter
+    : "all";
   filter =
     typeof state.settings?.artistFilter === "string"
       ? state.settings.artistFilter
@@ -153,13 +172,18 @@ async function navigate(next) {
   if (!(await leave())) return;
   notice.textContent = "";
   tab = next;
+  songOrigin = next === "data" ? "data" : "songs";
   await refresh();
   render();
 }
 function renderNav() {
   document.querySelectorAll("nav button").forEach((b) => {
     b.removeAttribute("aria-current");
-    if (b.dataset.tab === tab) b.setAttribute("aria-current", "page");
+    if (
+      b.dataset.tab === tab ||
+      (tab === "review" && b.dataset.tab === "settings")
+    )
+      b.setAttribute("aria-current", "page");
     if (b.dataset.tab === "review")
       b.textContent =
         `見直し ${state.performances.filter((p) => p.status === "needsReview").length || ""}`.trim();
@@ -167,14 +191,27 @@ function renderNav() {
 }
 function render() {
   renderNav();
-  ({ songs, import: importView, review, settings: settingsView })[tab]();
+  ({
+    songs,
+    import: importView,
+    data: dataView,
+    review,
+    settings: settingsView,
+  })[tab]();
 }
 function backToSongs() {
   songs({ restore: true });
 }
-function openSong(id) {
-  listScroll = window.scrollY;
-  listFocusId = id;
+function openSong(id, origin = "songs") {
+  songOrigin = origin;
+  if (origin === "data") {
+    dataScroll = window.scrollY;
+    dataFocusId = id;
+  }
+  if (origin === "songs") {
+    listScroll = window.scrollY;
+    listFocusId = id;
+  }
   details(id);
 }
 async function changeListPreference(values, focusId) {
@@ -228,8 +265,24 @@ function songs({ restore = false, focusId = null } = {}) {
     className: "song-search",
   });
   search.setAttribute("aria-label", "曲・アーティストを検索");
+  const categorySelect = el("select", null, { id: "category-filter" });
+  for (const [value, label] of categoryFilterOptions)
+    categorySelect.append(el("option", label, { value }));
+  categorySelect.value = categoryFilter;
+  categorySelect.onchange = () => {
+    categoryFilter = categorySelect.value;
+    changeListPreference({ categoryFilter }, "category-filter");
+  };
+  const quick = el("div", null, { className: "quick-filter" });
+  quick.append(
+    el("label", "カテゴリ", { htmlFor: categorySelect.id }),
+    categorySelect,
+  );
   const controls = fold("並び替え・絞り込み");
-  controls.open = !!focusId || !!filter || listOptionsOpen;
+  controls.open =
+    (Boolean(focusId) && focusId !== "category-filter") ||
+    !!filter ||
+    listOptionsOpen;
   controls.ontoggle = () => {
     listOptionsOpen = controls.open;
   };
@@ -237,6 +290,8 @@ function songs({ restore = false, focusId = null } = {}) {
   for (const [value, title] of [
     ["score", "点数順"],
     ["count", "歌唱回数が多い順"],
+    ["recent", "最近歌った順"],
+    ["oldest", "昔に歌った順"],
     ["artist", "アーティスト順"],
   ])
     sortSelect.append(el("option", title, { value }));
@@ -272,9 +327,14 @@ function songs({ restore = false, focusId = null } = {}) {
         ...song,
         ps: state.performances.filter((p) => p.songId === song.id),
       }))
-      .map((song) => ({ ...song, avg: average(song.ps) }))
+      .map((song) => ({
+        ...song,
+        avg: average(song.ps),
+        lastSungDate: latestSungDate(song.ps),
+      }))
       .filter(
         (song) =>
+          categoryMatches(song, categoryFilter) &&
           (!filter || song.artist === filter) &&
           (!query ||
             (song.title + " " + song.artist)
@@ -320,7 +380,7 @@ function songs({ restore = false, focusId = null } = {}) {
     searchTerm = search.value;
     paint();
   };
-  root.append(search, controls, list);
+  root.append(search, quick, controls, list);
   paint();
   if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
   if (restore)
@@ -332,16 +392,36 @@ function songs({ restore = false, focusId = null } = {}) {
     });
 }
 
+function dataView({ restore = false } = {}) {
+  heading("データ", { scroll: !restore });
+  mountStatistics(root, state, {
+    preferences: dataPreferences,
+    onSong: (id) => openSong(id, "data"),
+    onReview: () => navigate("review").catch((error) => say(error.message)),
+    onAdd: () => navigate("import").catch((error) => say(error.message)),
+  });
+  if (restore)
+    requestAnimationFrame(() => {
+      root
+        .querySelector(`[data-song-data-id="${dataFocusId}"]`)
+        ?.focus({ preventScroll: true });
+      window.scrollTo(0, dataScroll);
+    });
+}
+
 function details(id) {
-  tab = "songs";
+  tab = songOrigin === "data" ? "data" : "songs";
   renderNav();
   const song = state.songs.find((song) => song.id === id);
   if (!song) return render();
   heading(song.title);
   const back = button(
-    "‹ 曲一覧",
+    songOrigin === "data" ? "‹ データ" : "‹ 曲一覧",
     async () => {
-      if (await leave()) backToSongs();
+      if (await leave()) {
+        if (songOrigin === "data") dataView({ restore: true });
+        else backToSongs();
+      }
     },
     "text-button back-button",
   );
@@ -950,6 +1030,17 @@ function orderView(songId, date, after = () => details(songId)) {
 }
 function settingsView() {
   heading("設定");
+  const pending = state.performances.filter(
+    (p) => p.status === "needsReview",
+  ).length;
+  if (pending)
+    root.append(
+      button(
+        `記録の見直し（${pending}件）`,
+        () => navigate("review"),
+        "text-button",
+      ),
+    );
   const data = section(el("h2", "記録の持ち運び"));
   data
     .querySelector("h2")

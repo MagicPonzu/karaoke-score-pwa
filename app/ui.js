@@ -1,3 +1,4 @@
+import { validDate } from "./domain.js";
 export function el(tag, text = null, props = {}) {
   const node = document.createElement(tag);
   if (text !== null) node.textContent = text;
@@ -69,13 +70,32 @@ export function scoreNode(value) {
   }
   return node;
 }
+export function latestSungDate(records) {
+  return records.reduce(
+    (latest, p) =>
+      p.sungDate && validDate(p.sungDate) && (!latest || p.sungDate > latest)
+        ? p.sungDate
+        : latest,
+    null,
+  );
+}
+function compareDates(a, b, sort) {
+  const left = a.lastSungDate ?? latestSungDate(a.ps),
+    right = b.lastSungDate ?? latestSungDate(b.ps);
+  if (!left || !right) return Number(!left) - Number(!right);
+  return sort === "recent"
+    ? right.localeCompare(left)
+    : left.localeCompare(right);
+}
 export function compareSongRows(a, b, sort) {
   return (
-    (sort === "count"
-      ? b.ps.length - a.ps.length
-      : sort === "score"
-        ? (b.avg ?? -1) - (a.avg ?? -1)
-        : 0) ||
+    (sort === "recent" || sort === "oldest"
+      ? compareDates(a, b, sort)
+      : sort === "count"
+        ? b.ps.length - a.ps.length
+        : sort === "score"
+          ? (b.avg ?? -1) - (a.avg ?? -1)
+          : 0) ||
     a.artist.localeCompare(b.artist, "ja") ||
     a.title.localeCompare(b.title, "ja") ||
     a.id.localeCompare(b.id)
