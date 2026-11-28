@@ -8,16 +8,12 @@ const node = (tag, attributes = {}, text = null) => {
   return element;
 };
 export const histogramLabel = (bin) =>
-  bin.upper === 100
-    ? "99点以上100点以下"
-    : `${bin.lower}点以上${bin.upper}点未満`;
-export function histogramDomain(bins, full = false) {
-  const used = bins.filter((bin) => bin.count > 0);
-  if (full || !used.length) return { first: 0, last: 100 };
-  return {
-    first: Math.max(0, used[0].lower - 1),
-    last: Math.min(100, used.at(-1).upper + 1),
-  };
+  bin.lower === bin.upper
+    ? `${bin.lower}点`
+    : `${bin.lower}点以上${bin.upper}点${bin.inclusive ? "以下" : "未満"}`;
+export function histogramDomain(bins) {
+  if (!bins.length) return { first: 0, last: 100 };
+  return { first: bins[0].lower, last: bins.at(-1).upper };
 }
 export function frequencyTicks(maxCount) {
   if (maxCount <= 0) return [0, 1];
@@ -30,7 +26,7 @@ export function frequencyTicks(maxCount) {
 }
 export function histogram(
   bins,
-  { fullRange = false, onRangeChange = () => {} } = {},
+  { fullRange = false, fullBins = bins, onRangeChange = () => {} } = {},
 ) {
   const figure = el("figure", null, { className: "histogram" });
   figure.setAttribute("aria-label", "点数の分布（1点刻み）");
@@ -59,10 +55,8 @@ export function histogram(
   const select = el("select", null, { id: "histogram-bin" });
   const selector = el("div", null, { className: "quick-filter" });
   selector.append(el("label", "点数帯", { htmlFor: select.id }), select);
-  let selected = bins.reduce(
-      (best, bin) => (bin.count > bins[best].count ? bin.lower : best),
-      0,
-    ),
+  let visibleBins = [],
+    selected = 0,
     bars = [];
   function choose(index) {
     selected = index;
@@ -70,25 +64,27 @@ export function histogram(
     bars.forEach((bar, i) =>
       bar?.classList.toggle("is-selected", i === selected),
     );
-    caption.textContent = `${histogramLabel(bins[selected])}：${bins[selected].count}回`;
+    caption.textContent = `${histogramLabel(visibleBins[selected])}：${visibleBins[selected].count}回`;
   }
   function draw() {
     graphic.replaceChildren();
     select.replaceChildren();
     bars = [];
-    const { first, last } = histogramDomain(bins, check.checked);
-    if (selected < first || selected >= last)
-      selected = bins.reduce(
-        (best, bin) => (bin.count > bins[best].count ? bin.lower : best),
-        0,
-      );
+    visibleBins = check.checked ? fullBins : bins;
+    const { first, last } = histogramDomain(visibleBins);
+    selected = visibleBins.reduce(
+      (best, bin, i) => (bin.count > visibleBins[best].count ? i : best),
+      0,
+    );
     const left = 46,
       top = 20,
       width = 304,
       height = 196,
       bottom = top + height,
-      slot = width / (last - first);
-    const ticks = frequencyTicks(Math.max(...bins.map((bin) => bin.count))),
+      scale = width / (last - first || 1);
+    const ticks = frequencyTicks(
+        Math.max(...visibleBins.map((bin) => bin.count)),
+      ),
       ceiling = ticks.at(-1);
     for (const tick of ticks) {
       const y = bottom - (tick / ceiling) * height;
@@ -115,13 +111,16 @@ export function histogram(
     graphic.append(
       node("text", { x: left, y: 12, class: "histogram-tick" }, "回数"),
     );
-    for (let i = first; i < last; i++) {
-      const bin = bins[i],
+    for (let i = 0; i < visibleBins.length; i++) {
+      const bin = visibleBins[i],
         barHeight = (bin.count / ceiling) * height;
       const bar = node("rect", {
-        x: left + (i - first) * slot + 0.3,
+        x: left + (bin.lower - first) * scale + 0.3,
         y: bottom - barHeight,
-        width: Math.max(0.2, slot - 0.6),
+        width: Math.max(
+          0.2,
+          (last === first ? width : (bin.upper - bin.lower) * scale) - 0.6,
+        ),
         height: barHeight,
         class: "histogram-bar",
       });
@@ -138,21 +137,30 @@ export function histogram(
     }
     const step =
       [1, 2, 5, 10, 20].find((value) => value >= (last - first) / 6) || 20;
-    const marks = [
-      first,
-      ...Array.from({ length: 101 }, (_, i) => i).filter(
-        (i) => i > first && i < last && i % step === 0,
-      ),
-      last,
-    ];
+    const marks =
+      last === first
+        ? [first]
+        : [
+            first,
+            ...Array.from({ length: 101 }, (_, i) => i).filter(
+              (i) => i > first && i < last && i % step === 0,
+            ),
+            last,
+          ];
     for (const mark of marks) {
       if (
         mark !== first &&
         mark !== last &&
-        (mark - first < step * 0.55 || last - mark < step * 0.55)
+        (((mark - first) / (last - first)) * width <
+          String(first).length * 7 + 12 ||
+          ((last - mark) / (last - first)) * width <
+            String(last).length * 7 + 12)
       )
         continue;
-      const x = left + ((mark - first) / (last - first)) * width;
+      const x =
+        last === first
+          ? left + width / 2
+          : left + ((mark - first) / (last - first)) * width;
       graphic.append(
         node("line", {
           x1: x,
@@ -167,7 +175,13 @@ export function histogram(
             x,
             y: bottom + 19,
             "text-anchor":
-              mark === last ? "end" : mark === first ? "start" : "middle",
+              last === first
+                ? "middle"
+                : mark === last
+                  ? "end"
+                  : mark === first
+                    ? "start"
+                    : "middle",
             class: "histogram-tick",
           },
           String(mark),

@@ -114,7 +114,8 @@ export function mountStatistics(
     };
     const distribution = chartFold("点数の分布", "score");
     distribution.append(
-      histogram(stats.histogram, {
+      histogram(stats.histogramAuto, {
+        fullBins: stats.histogram,
         fullRange: preferences.histogramFullRange || false,
         onRangeChange: (value) => {
           preferences.histogramFullRange = value;
