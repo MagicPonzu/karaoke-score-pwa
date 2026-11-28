@@ -88,7 +88,7 @@ export function sectorPath(start, end) {
       .join(" ");
   };
   if (end - start >= 1 - 1e-10)
-    return "M 100 100 L 100 12 A 88 88 0 1 1 100 188 A 88 88 0 1 1 100 12 Z";
+    return "M 100 12 A 88 88 0 1 1 100 188 A 88 88 0 1 1 100 12 Z";
   return `M 100 100 L ${point(start)} A 88 88 0 ${end - start > 0.5 ? 1 : 0} 1 ${point(end)} Z`;
 }
 
