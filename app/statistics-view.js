@@ -113,15 +113,7 @@ export function mountStatistics(
       return box;
     };
     const distribution = chartFold("点数の分布", "score");
-    distribution.append(
-      histogram(stats.histogramAuto, {
-        fullBins: stats.histogram,
-        fullRange: preferences.histogramFullRange || false,
-        onRangeChange: (value) => {
-          preferences.histogramFullRange = value;
-        },
-      }),
-    );
+    distribution.append(histogram(stats.histogram));
     const artists = chartFold("アーティスト別の歌唱回数", "artists");
     artists.append(pieChart("アーティスト別の歌唱回数", stats.artists));
     const categories = table(

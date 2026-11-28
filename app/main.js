@@ -74,7 +74,6 @@ const button = (
   onError = (error) => say(error.message),
 ) => actionButton(text, action, cls, onError);
 const updates = createUpdates({ build: APP_BUILD });
-let photoOptionsOpen = false;
 let restorePayload = null,
   restoreRequest = 0;
 let viewCleanup = null,
@@ -569,11 +568,7 @@ function review() {
 }
 function importView() {
   edit(null, { kind: "import" });
-  const options = fold("写真から記録（試験中）");
-  options.open = photoOptionsOpen;
-  options.ontoggle = () => {
-    photoOptionsOpen = options.open;
-  };
+  const options = section(el("h2", "写真から記録（試験中）"));
   options.append(
     el(
       "p",

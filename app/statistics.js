@@ -6,20 +6,17 @@ const isScored = (p) =>
   Number.isInteger(p.scoreMilli) &&
   p.scoreMilli >= 0 &&
   p.scoreMilli <= 100000;
-export function scoreHistogram(records, { fullRange = true } = {}) {
+export function scoreHistogram(records) {
   const scores = records.filter(isScored).map((p) => p.scoreMilli);
-  if (!fullRange && !scores.length) return [];
-  const first = fullRange ? 0 : scores.reduce((a, b) => Math.min(a, b)),
-    last = fullRange ? 100000 : scores.reduce((a, b) => Math.max(a, b)),
-    length = Math.max(1, Math.ceil((last - first) / 1000));
-  const bins = Array.from({ length }, (_, i) => ({
-    lower: (first + i * 1000) / 1000,
-    upper: Math.min(last, first + (i + 1) * 1000) / 1000,
-    inclusive: i === length - 1,
+  if (!scores.length) return [];
+  const first = Math.floor(scores.reduce((a, b) => Math.min(a, b)) / 1000),
+    last = Math.floor(scores.reduce((a, b) => Math.max(a, b)) / 1000);
+  const bins = Array.from({ length: last - first + 1 }, (_, i) => ({
+    lower: first + i,
+    upper: first + i + 1,
     count: 0,
   }));
-  for (const score of scores)
-    bins[Math.min(length - 1, Math.floor((score - first) / 1000))].count++;
+  for (const score of scores) bins[Math.floor(score / 1000) - first].count++;
   return bins;
 }
 
@@ -114,6 +111,5 @@ export function statistics(songs, performances, category = "all") {
       })
       .filter((item) => item.count),
     histogram: scoreHistogram(records),
-    histogramAuto: scoreHistogram(records, { fullRange: false }),
   };
 }

@@ -8,9 +8,7 @@ const node = (tag, attributes = {}, text = null) => {
   return element;
 };
 export const histogramLabel = (bin) =>
-  bin.lower === bin.upper
-    ? `${bin.lower}点`
-    : `${bin.lower}点以上${bin.upper}点${bin.inclusive ? "以下" : "未満"}`;
+  bin.lower === 100 ? "100点" : `${bin.lower}点台`;
 export function histogramDomain(bins) {
   if (!bins.length) return { first: 0, last: 100 };
   return { first: bins[0].lower, last: bins.at(-1).upper };
@@ -24,10 +22,7 @@ export function frequencyTicks(maxCount) {
   const top = Math.ceil(maxCount / step) * step;
   return Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step);
 }
-export function histogram(
-  bins,
-  { fullRange = false, fullBins = bins, onRangeChange = () => {} } = {},
-) {
+export function histogram(bins) {
   const figure = el("figure", null, { className: "histogram" });
   figure.setAttribute("aria-label", "点数の分布（1点刻み）");
   const total = bins.reduce((sum, bin) => sum + bin.count, 0);
@@ -38,10 +33,7 @@ export function histogram(
     return figure;
   }
   const head = el("div", null, { className: "histogram-controls" });
-  const label = el("label", null, { className: "histogram-full" });
-  const check = el("input", null, { type: "checkbox", checked: fullRange });
-  label.append(check, document.createTextNode("0〜100点を表示"));
-  head.append(el("span", "1点刻み", { className: "muted" }), label);
+  head.append(el("span", "1点刻み", { className: "muted" }));
   const graphic = node("svg", {
     viewBox: "0 0 360 260",
     class: "histogram-svg",
@@ -55,8 +47,7 @@ export function histogram(
   const select = el("select", null, { id: "histogram-bin" });
   const selector = el("div", null, { className: "quick-filter" });
   selector.append(el("label", "点数帯", { htmlFor: select.id }), select);
-  let visibleBins = [],
-    selected = 0,
+  let selected = 0,
     bars = [];
   function choose(index) {
     selected = index;
@@ -64,16 +55,15 @@ export function histogram(
     bars.forEach((bar, i) =>
       bar?.classList.toggle("is-selected", i === selected),
     );
-    caption.textContent = `${histogramLabel(visibleBins[selected])}：${visibleBins[selected].count}回`;
+    caption.textContent = `${histogramLabel(bins[selected])}：${bins[selected].count}回`;
   }
   function draw() {
     graphic.replaceChildren();
     select.replaceChildren();
     bars = [];
-    visibleBins = check.checked ? fullBins : bins;
-    const { first, last } = histogramDomain(visibleBins);
-    selected = visibleBins.reduce(
-      (best, bin, i) => (bin.count > visibleBins[best].count ? i : best),
+    const { first, last } = histogramDomain(bins);
+    selected = bins.reduce(
+      (best, bin, i) => (bin.count > bins[best].count ? i : best),
       0,
     );
     const left = 46,
@@ -82,9 +72,7 @@ export function histogram(
       height = 196,
       bottom = top + height,
       scale = width / (last - first || 1);
-    const ticks = frequencyTicks(
-        Math.max(...visibleBins.map((bin) => bin.count)),
-      ),
+    const ticks = frequencyTicks(Math.max(...bins.map((bin) => bin.count))),
       ceiling = ticks.at(-1);
     for (const tick of ticks) {
       const y = bottom - (tick / ceiling) * height;
@@ -111,8 +99,8 @@ export function histogram(
     graphic.append(
       node("text", { x: left, y: 12, class: "histogram-tick" }, "回数"),
     );
-    for (let i = 0; i < visibleBins.length; i++) {
-      const bin = visibleBins[i],
+    for (let i = 0; i < bins.length; i++) {
+      const bin = bins[i],
         barHeight = (bin.count / ceiling) * height;
       const bar = node("rect", {
         x: left + (bin.lower - first) * scale + 0.3,
@@ -210,10 +198,6 @@ export function histogram(
     choose(selected);
   }
   select.onchange = () => choose(Number(select.value));
-  check.onchange = () => {
-    onRangeChange(check.checked);
-    draw();
-  };
   figure.append(head, graphic, caption, selector);
   draw();
   return figure;
