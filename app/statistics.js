@@ -20,6 +20,22 @@ export function scoreHistogram(records) {
   return bins;
 }
 
+export function scoreRankings(records) {
+  const scored = records.filter(isScored);
+  const tie = (a, b) =>
+    (b.sungDate || "").localeCompare(a.sungDate || "") ||
+    a.id.localeCompare(b.id);
+  const ranked = (direction) =>
+    [...scored]
+      .sort((a, b) => direction * (a.scoreMilli - b.scoreMilli) || tie(a, b))
+      .slice(0, 3)
+      .map((record, i, rows) => ({
+        ...record,
+        rank: rows.findIndex((p) => p.scoreMilli === record.scoreMilli) + 1,
+      }));
+  return { top: ranked(-1), worst: ranked(1) };
+}
+
 function totals(records) {
   const scored = records.filter(isScored);
   const dates = records
@@ -111,5 +127,6 @@ export function statistics(songs, performances, category = "all") {
       })
       .filter((item) => item.count),
     histogram: scoreHistogram(records),
+    rankings: scoreRankings(records),
   };
 }

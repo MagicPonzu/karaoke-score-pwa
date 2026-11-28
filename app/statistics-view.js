@@ -15,7 +15,7 @@ export function mountStatistics(
     .querySelector("h1")
     .append(
       help(
-        "平均・最高・最低は確認済みの点数から計算します。平均は歌唱1回ずつを同じ重みで計算します。回数には未確認の記録も含み、歌った日数は日付がある記録から数えます。",
+        "平均・ランキングは確認済みの点数から計算します。ランキングは歌唱1回ごとに上位・下位3件です。同点は同順位とし、新しい日付を先に表示します。平均は歌唱1回ずつを同じ重みで計算します。回数には未確認の記録も含み、歌った日数は日付がある記録から数えます。",
         "データの計算方法",
       ),
     );
@@ -74,22 +74,7 @@ export function mountStatistics(
         }),
       );
     const grid = el("div", null, { className: "stats-summary" });
-    for (const [label, value, record] of [
-      ["平均点", stats.mean],
-      ["最高点", stats.max, stats.highest],
-      ["最低点", stats.min, stats.lowest],
-    ]) {
-      const box = section(el("h2", label), scoreNode(value));
-      if (record) {
-        const song = data.songs.find((song) => song.id === record.songId);
-        box.append(
-          el("small", song?.title || record.titleCandidate || "曲名なし", {
-            className: "stat-song",
-          }),
-        );
-      }
-      grid.append(box);
-    }
+    grid.append(section(el("h2", "平均点"), scoreNode(stats.mean)));
     for (const [label, value, unit] of [
       ["歌唱回数", stats.count, "回"],
       ["歌った曲", stats.songCount, "曲"],
@@ -100,6 +85,47 @@ export function mountStatistics(
       grid.append(section(el("h2", label), count));
     }
     content.append(grid);
+    for (const [title, rows] of [
+      ["トップ3", stats.rankings.top],
+      ["ワースト3", stats.rankings.worst],
+    ]) {
+      const box = section(el("h2", title));
+      box.className = "score-ranking";
+      const list = el("ol");
+      for (const record of rows) {
+        const song = data.songs.find((song) => song.id === record.songId);
+        const row = song
+          ? button("", () => onSong(song.id), "ranking-row")
+          : el("div", null, { className: "ranking-row" });
+        const identity = el("span", null, { className: "song-identity" });
+        identity.append(
+          el("strong", song?.title || record.titleCandidate || "曲名なし"),
+          el(
+            "small",
+            song?.artist || record.artistCandidate || "アーティスト不明",
+          ),
+        );
+        const value = el("span", null, { className: "ranking-value" });
+        value.append(
+          scoreNode(record.scoreMilli / 1000),
+          el("small", date(record.sungDate)),
+        );
+        row.append(
+          el("span", String(record.rank), { className: "ranking-number" }),
+          identity,
+          value,
+        );
+        const item = el("li");
+        item.append(row);
+        list.append(item);
+      }
+      if (!rows.length)
+        box.append(
+          el("p", "確認済みの点数がありません。", { className: "muted" }),
+        );
+      else box.append(list);
+      content.append(box);
+    }
     if (stats.pending)
       content.append(
         button(`未確認の記録 ${stats.pending}件`, onReview, "text-button"),

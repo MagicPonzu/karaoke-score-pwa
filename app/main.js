@@ -744,6 +744,45 @@ function resultView(p, elapsed, timedOut, unsupported = false, layout = "") {
       className: "muted",
     }),
   );
+  const song = state.songs.find((song) => song.id === p.songId);
+  if (song && preview) {
+    const category = el("select", null, { id: "result-category" });
+    for (const [value, label] of categoryOptions)
+      category.append(el("option", label, { value }));
+    category.value = song.category || "";
+    const savedCategory = el("p", "", { role: "status", className: "muted" });
+    const saveCategory = button("カテゴリを保存", async () => {
+      try {
+        const current = state.songs.find((item) => item.id === p.songId);
+        await commit(
+          editSong(state, current.id, {
+            title: current.title,
+            artist: current.artist,
+            category: category.value,
+          }),
+        );
+        dirty = false;
+        savedCategory.textContent = "カテゴリを保存しました。";
+      } catch (error) {
+        savedCategory.textContent = error.message;
+      }
+    });
+    category.onchange = () => {
+      dirty = true;
+      savedCategory.textContent = "";
+    };
+    card.append(
+      el("label", "カテゴリ", { htmlFor: category.id }),
+      category,
+      saveCategory,
+      savedCategory,
+    );
+  } else if (song)
+    card.append(
+      el("small", categoryLabel(song.category), {
+        className: "category category-" + (song.category || "none"),
+      }),
+    );
   root.append(card);
   if (p.reviewReasons.length)
     root.append(el("p", explain(p), { className: "error" }));
@@ -773,11 +812,23 @@ function resultView(p, elapsed, timedOut, unsupported = false, layout = "") {
       },
       "primary",
     ),
-    button("編集", () => edit(p.id, { kind: "result", id: p.id })),
+    button("編集", () => {
+      if (saving) return;
+      if (dirty && !confirm("未保存のカテゴリ変更を破棄して編集しますか？"))
+        return;
+      dirty = false;
+      edit(p.id, { kind: "result", id: p.id });
+    }),
   );
   if (p.songId)
     actions.append(
-      button("履歴を見る", () => details(p.songId), "text-button"),
+      button(
+        "履歴を見る",
+        async () => {
+          if (await leave()) details(p.songId);
+        },
+        "text-button",
+      ),
     );
   root.append(actions);
 }
@@ -825,14 +876,58 @@ function edit(id, origin = null) {
     fieldErrors[name] = message;
     form.append(el("label", title, { htmlFor: name }), input, message);
   }
+  const category = el("select", null, {
+    id: "record-category",
+    name: "category",
+  });
+  for (const [value, label] of categoryOptions)
+    category.append(el("option", label, { value }));
+  const existingSong = state.songs.find((song) => song.id === p?.songId);
+  category.value = existingSong?.category || "";
+  fields.category = category;
+  const categoryError = el("p", "", {
+    id: "record-category-error",
+    className: "error field-error",
+    hidden: true,
+  });
+  category.setAttribute("aria-describedby", categoryError.id);
+  fieldErrors.category = categoryError;
+  form.append(
+    el("label", "カテゴリ", { htmlFor: category.id }),
+    category,
+    categoryError,
+  );
+  let categorySongId = existingSong?.id || null;
+  const syncCategory = () => {
+    const title = knownSongTitle(
+      state.songs,
+      fields.title.value.trim(),
+      fields.artist.value.trim(),
+    );
+    const song = state.songs.find(
+      (song) =>
+        song.title === title && song.artist === fields.artist.value.trim(),
+    );
+    if ((song?.id || null) !== categorySongId) {
+      if (song || categorySongId) category.value = song?.category || "";
+      categorySongId = song?.id || null;
+    }
+  };
   mountSongSuggestions({
     title: fields.title,
     artist: fields.artist,
     songs: state.songs,
     onChange: () => {
       dirty = true;
+      syncCategory();
     },
   });
+  for (const input of [fields.title, fields.artist]) {
+    input.addEventListener("input", (event) => {
+      if (!event.isComposing) syncCategory();
+    });
+    input.addEventListener("compositionend", syncCategory);
+  }
   if (p?.dateCandidate)
     form.append(
       el("p", `写真の表示：${p.dateCandidate}（年を補ってください）`),

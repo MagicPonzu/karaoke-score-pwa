@@ -90,6 +90,8 @@ export function saveRecord(
   if (title.length > 1000 || artist.length > 1000)
     throw Error("曲名とアーティストは1000文字以内で入力してください。");
   if (date && !validDate(date)) throw Error("実在する日付を入力してください。");
+  if (input.category !== undefined && !validCategory(input.category))
+    throw Error("カテゴリを選び直してください。");
   p.scoreMilli = scoreValue(input.score);
   p.sungDate = date;
   p.titleCandidate = title || null;
@@ -112,6 +114,10 @@ export function saveRecord(
         normalizedKey: key(title, artist),
       };
       data.songs.push(s);
+    }
+    if (input.category !== undefined) {
+      if (input.category) s.category = input.category;
+      else delete s.category;
     }
     p.songId = s.id;
   }
