@@ -1,7 +1,13 @@
 import { scorePanel } from "./panel-geometry.js";
 import { textRegion } from "./region-text.js";
 import { validDate } from "./domain.js";
-import { cropRegion, components, rectify, normalizeScore } from "./vision.js";
+import {
+  cropRegion,
+  colorRegion,
+  components,
+  rectify,
+  normalizeScore,
+} from "./vision.js";
 
 export function findLargeScore(image, cutoff = 150) {
   const binary = cropRegion(image, [0, 0, 1, 1], cutoff, 0, 0),
@@ -42,6 +48,8 @@ export function findLargeScore(image, cutoff = 150) {
         if (image.data[i] > cutoff)
           colors.push(image.data[i] - image.data[i + 2]);
       }
+  // Warm bands survive the blue cast and horizontal scan lines of photographed gold digits.
+  // Neutral or blue digits must still agree with the recognized layout label.
   colors.sort((a, b) => a - b);
   return {
     left: a.x0,
@@ -49,7 +57,7 @@ export function findLargeScore(image, cutoff = 150) {
     height: h,
     baseline: (a.y1 + b.y1) / 2,
     slope,
-    type: colors[Math.floor(colors.length / 2)] > 30 ? "gold" : "heart",
+    type: colors[Math.floor(colors.length * 0.9)] > 30 ? "gold" : "heart",
     rank: best.rank,
   };
 }
@@ -201,7 +209,7 @@ export async function readUpperScreen(
     modeReads = [];
   for (const input of [
     bonus,
-    ...[60, 80, 120, 160, 200].map((c) =>
+    ...[35, 45, 60, 80, 120, 160, 200].map((c) =>
       cropRegion(bonus, [0, 0, 1, 1], c, 20, 0),
     ),
   ]) {
@@ -221,7 +229,7 @@ export async function readUpperScreen(
     family === "gold" ? 4.15 : 3.5,
     1.32,
   ]);
-  for (const cutoff of [60, 80, 120, 160, 200]) {
+  for (const cutoff of [35, 45, 60, 80, 120, 160, 200]) {
     const binary = cropRegion(score, [0, 0, 1, 1], cutoff, 20, 0),
       normalized = normalizeScore(binary);
     for (const [kind, pixels] of [
@@ -260,12 +268,18 @@ export async function readUpperScreen(
     );
     const raw = anchorCrop(image, anchor, boxes[field]);
     for (const [channel, cutoff] of [
+      [0, 25],
+      [0, 35],
+      [0, 45],
       [0, 60],
       [0, 80],
       [0, 100],
       [0, 120],
       [0, 160],
       [0, 200],
+      [1, 60],
+      [1, 100],
+      [1, 130],
       [1, 160],
     ]) {
       const pixels = textRegion(raw, [0, 0, 1, 1], cutoff, channel);
@@ -286,6 +300,21 @@ export async function readUpperScreen(
     }
   }
   if (family === "heart") {
+    // Exclude the neighboring average, ranking and profile box from the date line.
+    const narrow = anchorCrop(image, anchor, [1.4, 1.14, 0.83, 0.22], 320);
+    for (const pixels of [
+      colorRegion(narrow, [0, 0, 1, 1]),
+      ...[60, 80, 160, 200].map((c) => textRegion(narrow, [0, 0, 1, 1], c, 0)),
+    ]) {
+      if (!pixels) continue;
+      const data = await recognize(pixels, "7", "0123456789/.-");
+      results.date.push({
+        value: upperDate(data.text),
+        confidence: data.confidence,
+        source: "narrow",
+        text: data.text,
+      });
+    }
     const wide = anchorCrop(image, anchor, [1.2, 1.05, 1.2, 0.65]);
     for (const cutoff of [60, 80, 160, 200]) {
       const data = await recognize(
@@ -369,7 +398,7 @@ export async function readUpperScreen(
     supported: true,
     reviewLayout: true,
     layout: family === "gold" ? "gold-bonus" : "heart-bonus",
-    parserVersion: "photo-0.6",
+    parserVersion: "photo-0.7",
     evidence: { score: false, title: false, artist: false, date: false },
     diagnostics: { anchor, modeReads, results, panel },
   };

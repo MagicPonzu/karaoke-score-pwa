@@ -1,6 +1,6 @@
 {
   "name": "karaoke-score-app",
-  "version": "1.8.1",
+  "version": "1.9.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,7 +11,8 @@
     "format:check": "prettier --check \"app/*.{js,css,html}\" scripts/build.mjs worker/runtime.js",
     "test:ocr:classic": "node scripts/verify-release-ocr.mjs",
     "test:ocr:layouts": "node scripts/test-modern-screens.mjs",
-    "test:ocr": "node scripts/test-photo-ocr.mjs"
+    "test:ocr": "node scripts/test-photo-ocr.mjs",
+    "test:ocr:additional": "node scripts/test-photo-ocr.mjs --group additional"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "1.0.0",

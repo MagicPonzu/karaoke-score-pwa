@@ -92,7 +92,7 @@ export async function readScreen(
       score: "",
       unknown: true,
       unsupportedLayout: true,
-      parserVersion: "photo-0.4",
+      parserVersion: "photo-0.7",
     };
   const lines = (scan.blocks || []).flatMap((b) =>
     (b.paragraphs || []).flatMap((p) => p.lines || []),
@@ -207,7 +207,10 @@ export async function readScreen(
   }
   const selected = Object.fromEntries(
     Object.entries(results).map(([k, v]) => {
-      const chosen = consensus(v, k === "score");
+      const chosen = consensus(
+        k === "date" ? v.filter((i) => i.confidence >= 75) : v,
+        k === "score" || k === "date",
+      );
       if (!chosen.stable && ["title", "artist"].includes(k)) {
         const full = v.find(
           (i) =>
@@ -290,7 +293,7 @@ export async function readLegacyScreen(
       score: "",
       unknown: true,
       unsupportedLayout: true,
-      parserVersion: "photo-0.4",
+      parserVersion: "photo-0.7",
     };
   const lines = linesOf(scan),
     dateLines = lines.filter(
@@ -441,7 +444,7 @@ export async function readPhoto(
         legacy
       );
     if (!legacy.unknown)
-      return { ...legacy, parserVersion: "photo-0.4", path: "blue" };
+      return { ...legacy, parserVersion: "photo-0.7", path: "blue" };
   }
   const colored = detectScreen(image);
   if (!colored)
@@ -452,7 +455,7 @@ export async function readPhoto(
         date: "",
         score: "",
         unknown: true,
-        parserVersion: "photo-0.4",
+        parserVersion: "photo-0.7",
       }
     );
   const modern = await readScreen(
@@ -474,8 +477,7 @@ export async function readPhoto(
   for (const field of ["date", "title", "artist", "score"]) {
     const oldOK = legacy?.evidence?.[field] === true,
       newOK = modern.evidence?.[field] === true;
-    const differs =
-      field !== "date" && oldOK && newOK && legacy[field] !== modern[field];
+    const differs = oldOK && newOK && legacy[field] !== modern[field];
     conflict ||= differs;
     evidence[field] = (oldOK || newOK) && !differs;
     values[field] =
@@ -503,7 +505,7 @@ export async function readPhoto(
         score: "",
         unknown: true,
         unsupportedLayout: true,
-        parserVersion: "photo-0.4",
+        parserVersion: "photo-0.7",
       }
     );
   }
@@ -514,7 +516,7 @@ export async function readPhoto(
   return {
     ...values,
     unknown: conflict || !Object.values(evidence).every(Boolean),
-    parserVersion: "photo-0.4",
+    parserVersion: "photo-0.7",
     path: "combined",
     evidence,
     diagnostics: { legacy, modern },

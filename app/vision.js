@@ -226,12 +226,14 @@ export function normalizeScore(image) {
   const split = digits.length - 3,
     left = digits[split - 1],
     right = digits[split];
+  // Some score fonts draw a square decimal about one quarter of the large glyph height.
+  // Require exactly one small component in the observed gap at the baseline.
   const dots = cs.filter(
     (c) =>
       c.x0 > left.x1 &&
       c.x1 < right.x0 &&
-      c.h < maxHeight * 0.2 &&
-      c.w < maxHeight * 0.2 &&
+      c.h < maxHeight * 0.32 &&
+      c.w < maxHeight * 0.32 &&
       Math.abs(c.y1 - baseline) < maxHeight * 0.15,
   );
   if (dots.length !== 1) return null;
