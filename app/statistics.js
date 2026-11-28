@@ -1,14 +1,25 @@
 import { validDate } from "./domain.js";
 import { categoryOptions, categoryMatches } from "./categories.js";
 
+const isScored = (p) =>
+  p.status === "confirmed" &&
+  Number.isInteger(p.scoreMilli) &&
+  p.scoreMilli >= 0 &&
+  p.scoreMilli <= 100000;
+export function scoreHistogram(records) {
+  const bins = Array.from({ length: 100 }, (_, lower) => ({
+    lower,
+    upper: lower + 1,
+    count: 0,
+  }));
+  for (const record of records)
+    if (isScored(record))
+      bins[Math.min(99, Math.floor(record.scoreMilli / 1000))].count++;
+  return bins;
+}
+
 function totals(records) {
-  const scored = records.filter(
-    (p) =>
-      p.status === "confirmed" &&
-      Number.isInteger(p.scoreMilli) &&
-      p.scoreMilli >= 0 &&
-      p.scoreMilli <= 100000,
-  );
+  const scored = records.filter(isScored);
   const dates = records
     .map((p) => p.sungDate)
     .filter((date) => date && validDate(date))
@@ -97,20 +108,6 @@ export function statistics(songs, performances, category = "all") {
         };
       })
       .filter((item) => item.count),
-    bands: [
-      { label: "90点以上", min: 90000, max: 100001 },
-      { label: "85〜89点台", min: 85000, max: 90000 },
-      { label: "80〜84点台", min: 80000, max: 85000 },
-      { label: "80点未満", min: 0, max: 80000 },
-    ].map((band) => ({
-      ...band,
-      count: records.filter(
-        (p) =>
-          p.status === "confirmed" &&
-          Number.isInteger(p.scoreMilli) &&
-          p.scoreMilli >= band.min &&
-          p.scoreMilli < band.max,
-      ).length,
-    })),
+    histogram: scoreHistogram(records),
   };
 }

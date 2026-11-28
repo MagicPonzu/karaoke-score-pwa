@@ -1,15 +1,6 @@
 import { el } from "./ui.js";
 
-const palette = [
-  "#2563eb",
-  "#f59e0b",
-  "#10b981",
-  "#8b5cf6",
-  "#ec4899",
-  "#0891b2",
-  "#e85935",
-  "#64748b",
-];
+const palette = Array.from({ length: 8 }, (_, i) => `var(--chart-series-${i})`);
 const ns = "http://www.w3.org/2000/svg";
 const svgNode = (tag, attributes = {}) => {
   const node = document.createElementNS(ns, tag);

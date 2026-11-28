@@ -1,3 +1,4 @@
+import { histogram } from "./histogram.js";
 import { pieChart } from "./pie-chart.js";
 import { el, button, section, fold, help, scoreNode } from "./ui.js";
 import { statistics } from "./statistics.js";
@@ -113,8 +114,11 @@ export function mountStatistics(
     };
     const distribution = chartFold("点数の分布", "score");
     distribution.append(
-      pieChart("点数の分布", stats.bands, {
-        emptyText: "確認済みの点数がありません。",
+      histogram(stats.histogram, {
+        fullRange: preferences.histogramFullRange || false,
+        onRangeChange: (value) => {
+          preferences.histogramFullRange = value;
+        },
       }),
     );
     const artists = chartFold("アーティスト別の歌唱回数", "artists");
@@ -129,11 +133,11 @@ export function mountStatistics(
       (preferences.charts ??= {}).categories = categories.open;
     };
     const colors = {
-      "": "#64748b",
-      jpop: "#2563eb",
-      vocaloid: "#10b981",
-      anime: "#8b5cf6",
-      other: "#f59e0b",
+      "": "var(--chart-series-7)",
+      jpop: "var(--chart-series-0)",
+      vocaloid: "var(--chart-series-2)",
+      anime: "var(--chart-series-5)",
+      other: "var(--chart-series-4)",
     };
     categories.insertBefore(
       pieChart(
