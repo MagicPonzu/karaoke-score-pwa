@@ -24,3 +24,35 @@ export function section(...children) {
   node.append(...children);
   return node;
 }
+
+export function fold(title) {
+  const node = el("details", null, { className: "fold" });
+  node.append(el("summary", title));
+  return node;
+}
+export function help(text, label) {
+  const node = el("span", null, { className: "help" });
+  const toggle = el("button", "?", {
+    type: "button",
+    className: "help-button",
+  });
+  const panel = el("span", text, { hidden: true, className: "help-panel" });
+  toggle.setAttribute("aria-label", label + "の説明");
+  toggle.setAttribute("aria-expanded", "false");
+  const close = () => {
+    panel.hidden = true;
+    toggle.setAttribute("aria-expanded", "false");
+  };
+  toggle.onclick = () => {
+    panel.hidden = !panel.hidden;
+    toggle.setAttribute("aria-expanded", String(!panel.hidden));
+  };
+  node.onkeydown = (event) => {
+    if (event.key === "Escape") {
+      close();
+      toggle.focus();
+    }
+  };
+  node.append(toggle, panel);
+  return node;
+}

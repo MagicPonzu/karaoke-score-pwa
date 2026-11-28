@@ -1,0 +1,11 @@
+export const categoryOptions = [
+  ["", "未分類"],
+  ["jpop", "J-pop"],
+  ["vocaloid", "ボカロ"],
+  ["anime", "アニソン"],
+  ["other", "その他"],
+];
+export const validCategory = (value) =>
+  categoryOptions.some(([key]) => key === value);
+export const categoryLabel = (value) =>
+  categoryOptions.find(([key]) => key === value)?.[1] || "未分類";

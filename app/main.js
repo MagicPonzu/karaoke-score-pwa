@@ -9,10 +9,11 @@ import {
 import { read, write } from "./store.js";
 import { recognize } from "./ocr.js";
 import { mountCameraGuide } from "./camera.js";
-import { el, button as actionButton, section } from "./ui.js";
+import { el, button as actionButton, section, help, fold } from "./ui.js";
 import { createUpdates, createReloadGuard } from "./updates.js";
 import { mountUpdateControls } from "./updates-view.js";
-import { recordInputErrors } from "./form-fields.js";
+import { categoryLabel, categoryOptions } from "./categories.js";
+import { recordInputErrors, entryDate } from "./form-fields.js";
 import { readBackup, backupRequired, attemptRestore } from "./backups.js";
 import { createBackupDownload } from "./backup-export.js";
 import { mountStorageControls } from "./storage-view.js";
@@ -20,8 +21,7 @@ import { mountSongSuggestions, knownSongTitle } from "./song-suggestions.js";
 import { mergeRecords, attemptAppend } from "./record-import.js";
 import { APP_VERSION, APP_BUILD } from "./version.js";
 const root = document.querySelector("#app"),
-  notice = document.querySelector("#notice"),
-  prep = document.querySelector("#preparation");
+  notice = document.querySelector("#notice");
 let state,
   tab = "songs",
   dirty = false,
@@ -33,10 +33,19 @@ let state,
   ocrReady = false,
   sort = "score",
   filter = "",
+  searchTerm = "",
+  listOptionsOpen = false,
   lastExport = null,
   resultDraft = null,
   cameraSession = null;
-const say = (m) => (notice.textContent = m);
+let noticeTimer;
+const say = (m) => {
+  clearTimeout(noticeTimer);
+  notice.textContent = m;
+  noticeTimer = setTimeout(() => {
+    notice.textContent = "";
+  }, 6000);
+};
 const button = (
   text,
   action,
@@ -131,6 +140,7 @@ async function settings(values) {
 }
 async function navigate(next) {
   if (!(await leave())) return;
+  notice.textContent = "";
   tab = next;
   await refresh();
   render();
@@ -140,7 +150,8 @@ function renderNav() {
     b.removeAttribute("aria-current");
     if (b.dataset.tab === tab) b.setAttribute("aria-current", "page");
     if (b.dataset.tab === "review")
-      b.textContent = `要確認 ${state.performances.filter((p) => p.status === "needsReview").length}`;
+      b.textContent =
+        `見直し ${state.performances.filter((p) => p.status === "needsReview").length || ""}`.trim();
   });
 }
 function render() {
@@ -188,91 +199,122 @@ document
       (b.onclick = () => navigate(b.dataset.tab).catch((e) => say(e.message))),
   );
 function songs({ restore = false, focusId = null } = {}) {
+  tab = "songs";
+  renderNav();
   heading("曲一覧", { scroll: !restore && !focusId });
-  const controls = section();
+  root
+    .querySelector("h1")
+    .append(
+      help(
+        "点数は新しい歌唱ほど重く計算しています。確認が済んでいない記録は計算に含めません。",
+        "一覧の点数",
+      ),
+    );
+  const search = el("input", null, {
+    type: "search",
+    placeholder: "曲・アーティストを検索",
+    value: searchTerm,
+    className: "song-search",
+  });
+  search.setAttribute("aria-label", "曲・アーティストを検索");
+  const controls = fold("並び替え・絞り込み");
+  controls.open = !!focusId || !!filter || listOptionsOpen;
+  controls.ontoggle = () => {
+    listOptionsOpen = controls.open;
+  };
   const sortSelect = el("select", null, { id: "sort" });
-  [
-    ["score", "点数が高い順"],
+  for (const [value, title] of [
+    ["score", "点数順"],
     ["artist", "アーティスト順"],
-  ].forEach(([value, title]) =>
-    sortSelect.append(el("option", title, { value })),
-  );
+  ])
+    sortSelect.append(el("option", title, { value }));
   sortSelect.value = sort;
   sortSelect.onchange = () => {
     sort = sortSelect.value;
     changeListPreference({ sort }, "sort");
   };
-  const sl = el("label", "並び順", { htmlFor: "sort" });
-  controls.append(sl, sortSelect);
-  const artists = [...new Set(state.songs.map((s) => s.artist))].sort((a, b) =>
-    a.localeCompare(b, "ja"),
+  const select = el("select", null, { id: "artist-filter" });
+  select.append(el("option", "すべて", { value: "" }));
+  const artists = [...new Set(state.songs.map((song) => song.artist))].sort(
+    (a, b) => a.localeCompare(b, "ja"),
   );
-  const select = el("select", null, { id: "artist" });
-  select.append(el("option", "すべてのアーティスト", { value: "" }));
-  if (filter && !artists.includes(filter))
-    select.append(el("option", filter + "（記録なし）", { value: filter }));
-  artists.forEach((a) => select.append(el("option", a, { value: a })));
+  if (filter && !artists.includes(filter)) artists.push(filter);
+  for (const artist of artists)
+    select.append(el("option", artist, { value: artist }));
   select.value = filter;
   select.onchange = () => {
     filter = select.value;
-    changeListPreference({ artistFilter: filter }, "artist");
+    changeListPreference({ artistFilter: filter }, "artist-filter");
   };
-  controls.append(el("label", "アーティスト", { htmlFor: "artist" }), select);
-  root.append(controls);
-  const items = state.songs
-    .map((s) => ({
-      ...s,
-      ps: state.performances.filter((p) => p.songId === s.id),
-    }))
-    .map((s) => ({ ...s, avg: average(s.ps) }))
-    .filter((s) => s.avg !== null && (!filter || s.artist === filter))
-    .sort(
-      (a, b) =>
-        (sort === "score" ? b.avg - a.avg : 0) ||
-        a.artist.localeCompare(b.artist, "ja") ||
-        a.title.localeCompare(b.title, "ja") ||
-        a.id.localeCompare(b.id),
-    );
-  if (!items.length) {
-    root.append(
-      el(
-        "p",
-        filter
-          ? "このアーティストの曲はありません。"
-          : state.performances.length
-            ? "要確認の記録があります。確認が終わると曲一覧に表示します。"
-            : "まだ曲がありません。",
-      ),
-      button(filter ? "すべてのアーティストを表示" : "記録を追加する", () =>
-        filter
-          ? ((filter = ""),
-            changeListPreference({ artistFilter: "" }, "artist"))
-          : navigate("import"),
-      ),
-    );
-    if (state.performances.length)
-      root.append(button("要確認を見る", () => navigate("review")));
-  }
-  for (const s of items) {
-    const b = button("", () => openSong(s.id), "song");
-    b.dataset.songId = s.id;
-    const t = el("span", null);
-    t.append(
-      el("strong", s.title),
-      el("small", s.artist),
-      el(
-        "small",
-        `集計対象${s.ps.filter((p) => p.status === "confirmed").length}回・要確認${s.ps.filter((p) => p.status === "needsReview").length}件`,
-      ),
-    );
-    const score = el("span", null);
-    score.append(
-      el("small", "加重平均"),
-      el("span", `${s.avg.toFixed(3)}点`, { className: "score" }),
-    );
-    b.append(t, score);
-    root.append(b);
-  }
+  const fields = el("div", null, { className: "filter-fields" });
+  const sortLabel = el("label", "並び順", { htmlFor: "sort" }),
+    artistLabel = el("label", "アーティスト", { htmlFor: "artist-filter" });
+  fields.append(sortLabel, sortSelect, artistLabel, select);
+  controls.append(fields);
+  const list = el("div", null, { className: "song-list" });
+  const paint = () => {
+    list.replaceChildren();
+    const query = searchTerm.normalize("NFKC").toLocaleLowerCase("ja").trim();
+    const items = state.songs
+      .map((song) => ({
+        ...song,
+        ps: state.performances.filter((p) => p.songId === song.id),
+      }))
+      .map((song) => ({ ...song, avg: average(song.ps) }))
+      .filter(
+        (song) =>
+          (!filter || song.artist === filter) &&
+          (!query ||
+            (song.title + " " + song.artist)
+              .normalize("NFKC")
+              .toLocaleLowerCase("ja")
+              .includes(query)),
+      )
+      .sort(
+        (a, b) =>
+          (sort === "score" ? (b.avg ?? -1) - (a.avg ?? -1) : 0) ||
+          a.artist.localeCompare(b.artist, "ja") ||
+          a.title.localeCompare(b.title, "ja") ||
+          a.id.localeCompare(b.id),
+      );
+    for (const song of items) {
+      const row = button("", () => openSong(song.id), "song");
+      row.dataset.songId = song.id;
+      const identity = el("span", null, { className: "song-identity" });
+      identity.append(el("strong", song.title), el("small", song.artist));
+      const values = el("span", null, { className: "song-values" });
+      values.append(
+        el("span", categoryLabel(song.category), {
+          className: "category category-" + (song.category || "none"),
+        }),
+        el("span", song.avg === null ? "—" : song.avg.toFixed(3), {
+          className: "score",
+        }),
+        el("small", `歌唱回数：${song.ps.length}回`, {
+          className: "song-count",
+        }),
+      );
+      row.append(identity, values);
+      list.append(row);
+    }
+    if (!items.length)
+      list.append(
+        el(
+          "p",
+          state.songs.length
+            ? "該当する曲がありません。"
+            : "まだ記録がありません。",
+          { className: "empty" },
+        ),
+        button("記録を追加", () => navigate("import"), "primary"),
+      );
+  };
+  search.oninput = () => {
+    searchTerm = search.value;
+    paint();
+  };
+  root.append(search, controls, list);
+  paint();
   if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
   if (restore)
     requestAnimationFrame(() => {
@@ -282,67 +324,107 @@ function songs({ restore = false, focusId = null } = {}) {
       window.scrollTo(0, listScroll);
     });
 }
+
 function details(id) {
-  const s = state.songs.find((s) => s.id === id);
-  if (!s) return render();
-  heading(s.title);
-  root.append(el("p", s.artist), button("曲一覧へ戻る", backToSongs));
-  const ps = state.performances.filter((p) => p.songId === id);
-  const avg = average(ps);
-  root.append(
-    section(
-      el(
-        "p",
-        avg === null
-          ? "集計対象の記録はまだありません。"
-          : "加重平均 " + avg.toFixed(3) + "点",
-      ),
-      el(
-        "p",
-        "集計対象" +
-          ps.filter((p) => p.status === "confirmed").length +
-          "回・要確認" +
-          ps.filter((p) => p.status === "needsReview").length +
-          "件",
-      ),
+  tab = "songs";
+  renderNav();
+  const song = state.songs.find((song) => song.id === id);
+  if (!song) return render();
+  heading(song.title);
+  const back = button("‹ 曲一覧", backToSongs, "text-button back-button");
+  root.prepend(back);
+  root.append(el("p", song.artist, { className: "song-artist" }));
+  const records = state.performances
+    .filter((p) => p.songId === id)
+    .sort(
+      (a, b) =>
+        (b.sungDate || "").localeCompare(a.sungDate || "") ||
+        (b.sameDayOrder || 0) - (a.sameDayOrder || 0),
+    );
+  const title = el("h2", `歌唱記録 ${records.length}回`, {
+    className: "history-heading",
+  });
+  title.append(
+    help(
+      "右端の編集から内容を変更できます。同じ日に複数歌ったときは、下の「曲の設定」から順番を変更できます。",
+      "歌唱記録",
     ),
   );
-  for (const status of ["confirmed", "needsReview"]) {
-    root.append(
-      el(
-        "h2",
-        status === "confirmed"
-          ? "集計対象の歌唱記録"
-          : "要確認（平均の対象外）",
+  root.append(title);
+  const history = el("div", null, { className: "history-list" });
+  for (const p of records) {
+    const row = el("div", null, { className: "history-row" });
+    const date = el(
+      "span",
+      p.sungDate ? p.sungDate.replaceAll("-", "/") : "日付なし",
+      { className: "history-date" },
+    );
+    const points = el(
+      "span",
+      p.scoreMilli === null ? "—" : (p.scoreMilli / 1000).toFixed(3),
+      { className: "score history-score" },
+    );
+    const editButton = button(
+      "編集",
+      () => edit(p.id, { kind: "song", id }),
+      "edit-button",
+    );
+    editButton.setAttribute(
+      "aria-label",
+      `${p.sungDate || "日付なし"} ${format(p)}を編集`,
+    );
+    if (p.reviewReasons.length)
+      date.append(el("small", "確認待ち", { className: "review-tag" }));
+    row.append(date, points, editButton);
+    history.append(row);
+  }
+  root.append(history);
+  const options = fold("曲の設定");
+  const category = el("select", null, { id: "song-category" });
+  for (const [value, name] of categoryOptions)
+    category.append(el("option", name, { value }));
+  category.value = song.category || "";
+  category.onchange = async () => {
+    category.disabled = true;
+    try {
+      const data = structuredClone(state);
+      const target = data.songs.find((s) => s.id === id);
+      if (category.value) target.category = category.value;
+      else delete target.category;
+      await commit(data);
+    } catch (error) {
+      category.value = state.songs.find((s) => s.id === id)?.category || "";
+      say(error.message);
+    } finally {
+      category.disabled = false;
+    }
+  };
+  options.append(
+    el("label", "カテゴリ", { htmlFor: "song-category" }),
+    category,
+  );
+  const dates = [
+    ...new Set(records.map((p) => p.sungDate).filter(Boolean)),
+  ].filter((date) => records.filter((p) => p.sungDate === date).length > 1);
+  for (const date of dates)
+    options.append(
+      button(
+        date.replaceAll("-", "/") + " の順番",
+        () => orderView(id, date),
+        "text-button",
       ),
     );
-    for (const p of ps
-      .filter((p) => p.status === status)
-      .sort(
-        (a, b) =>
-          (b.sungDate || "").localeCompare(a.sungDate || "") ||
-          (b.sameDayOrder || 0) - (a.sameDayOrder || 0),
-      )) {
-      const card = section(
-        el(
-          "p",
-          `${p.sungDate || "日付不明"}${p.sameDayOrder ? `・この日の${p.sameDayOrder}回目` : ""} / ${format(p)}`,
-        ),
-      );
-      if (p.reviewReasons.length) card.append(el("p", explain(p)));
-      card.append(
-        button("この記録を編集", () => edit(p.id, { kind: "song", id })),
-      );
-      if (p.sungDate && ps.filter((q) => q.sungDate === p.sungDate).length > 1)
-        card.append(
-          button("同日の順番を確認", () => orderView(id, p.sungDate)),
-        );
-      root.append(card);
-    }
-  }
+  options.append(
+    help(
+      "J-pop・ボカロ・アニソン・その他から選べます。未設定の曲は未分類として表示します。",
+      "カテゴリ",
+    ),
+  );
+  root.append(options);
 }
+
 function review() {
-  heading("要確認");
+  heading("記録の見直し");
   const ps = state.performances
     .filter((p) => p.status === "needsReview")
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -358,53 +440,57 @@ function review() {
     );
 }
 function importView() {
-  heading("取り込み");
-  root.append(
-    el("p", "日付・曲名・アーティスト・点数を入力して記録できます。"),
-    button("手入力で記録", () => edit(null, { kind: "import" }), "primary"),
-  );
-  const options = el("details", null, { open: photoOptionsOpen });
+  edit(null, { kind: "import" });
+  const options = fold("写真から記録（試験中）");
+  options.open = photoOptionsOpen;
   options.ontoggle = () => {
     photoOptionsOpen = options.open;
   };
   options.append(
-    el("summary", "写真から読み取る（試験機能）"),
     el(
       "p",
-      "読み取りには誤字や未入力が残るため、結果は写真と見比べて確認してください。",
-    ),
-    el(
-      "p",
-      "写真はこの端末内で読み取ります。写真は保存せず、結果を閉じると比較できなくなります。",
+      "読み取り後に写真と見比べて修正してください。写真は保存しません。",
+      { className: "muted" },
     ),
   );
-  const guided = button("ガイド付きで撮影", cameraGuideView);
+  const guided = button("枠に合わせて撮影", async () => {
+    if (await leave()) cameraGuideView();
+  });
+  guided.dataset.photo = "true";
   guided.disabled = !ocrReady;
   options.append(guided);
   for (const [text, source] of [
-    ["標準カメラで撮影", "cameraEntry"],
-    ["保存済み写真を選ぶ", "libraryEntry"],
+    ["カメラで撮る", "cameraEntry"],
+    ["写真を選ぶ", "libraryEntry"],
   ]) {
-    const input = el("input", null, { type: "file", accept: "image/*" });
-    input.hidden = true;
+    const input = el("input", null, {
+      type: "file",
+      accept: "image/*",
+      hidden: true,
+    });
     if (source === "cameraEntry") input.setAttribute("capture", "environment");
     input.onchange = () => {
-      if (input.files[0])
-        runOCR(input.files[0], source).catch((error) => say(error.message));
+      if (input.files[0]) {
+        const file = input.files[0];
+        leave()
+          .then((ok) => ok && runOCR(file, source))
+          .catch((error) => say(error.message));
+      }
     };
     const control = button(text, () => input.click());
+    control.dataset.photo = "true";
     control.disabled = !ocrReady;
     options.append(control, input);
   }
   if (!ocrReady)
-    options.append(
-      el(
-        "p",
-        "写真の読み取りにはオフライン準備が必要です。設定から準備できます。",
-      ),
-    );
+    options.append(button("読み取りを使えるようにする", () => prepare()));
   root.append(options);
+  viewCleanup = updates.subscribe((next) => {
+    for (const control of options.querySelectorAll("button[data-photo]"))
+      control.disabled = !next.ready;
+  });
 }
+
 function cameraGuideView() {
   release();
   heading("ガイド付きで撮影");
@@ -524,60 +610,59 @@ function showPhoto() {
   }
 }
 function resultView(p, elapsed, timedOut, unsupported = false, layout = "") {
-  heading(
-    p.status === "confirmed" ? "保存しました" : "要確認として保存しました",
-  );
-  root.append(
-    el("p", label(p)),
-    el("p", `${p.sungDate || "日付不明"} / ${format(p)}`),
-    el("p", explain(p)),
-    el(
-      "p",
-      p.status === "needsReview"
-        ? "要確認の記録は平均にはまだ含まれません。"
-        : "この記録は平均の集計対象です。",
-    ),
-  );
-  if (unsupported)
-    root.append(
-      el(
-        "p",
-        "この採点画面の配置はまだ自動読み取りに対応していません。今すぐ修正から手入力できます。",
-      ),
-    );
-  if (layout)
-    root.append(
-      el(
-        "p",
-        layout === "heart-bonus"
-          ? "ハートボーナスの配置に合わせて読み取りました。写真と4項目を見比べて確認してください。"
-          : "金色の得点表示の配置に合わせて読み取りました。写真と4項目を見比べて確認してください。",
-      ),
-    );
-  if (elapsed)
-    root.append(
-      el(
-        "p",
-        `処理時間 ${(elapsed / 1000).toFixed(1)}秒${timedOut ? "（30秒で打ち切り）" : ""}`,
-      ),
-    );
-  showPhoto();
-  root.append(
-    button(
-      "今すぐ修正",
-      () => edit(p.id, { kind: "result", id: p.id }),
-      "primary",
-    ),
-    button("続けて取り込む", async () => {
-      await leave();
-      render();
+  heading("保存しました");
+  const card = section(
+    el("h2", p.titleCandidate || "曲名なし"),
+    el("p", p.artistCandidate || "アーティストなし", { className: "muted" }),
+    el("p", p.scoreMilli === null ? "—" : (p.scoreMilli / 1000).toFixed(3), {
+      className: "score result-score",
+    }),
+    el("p", p.sungDate?.replaceAll("-", "/") || "日付なし", {
+      className: "muted",
     }),
   );
+  root.append(card);
+  if (p.reviewReasons.length)
+    root.append(el("p", explain(p), { className: "error" }));
+  if (unsupported)
+    root.append(
+      el("p", "写真と見比べて修正してください。", { className: "muted" }),
+    );
+  if (preview) {
+    showPhoto();
+    if (elapsed) {
+      const info = fold("読み取りの詳細");
+      info.append(
+        el(
+          "p",
+          `${(elapsed / 1000).toFixed(1)}秒${timedOut ? "・時間切れ" : ""}${layout ? "・" + layout : ""}`,
+        ),
+      );
+      root.append(info);
+    }
+  }
+  const actions = el("div", null, { className: "actions" });
+  actions.append(
+    button(
+      "続けて記録",
+      async () => {
+        await navigate("import");
+      },
+      "primary",
+    ),
+    button("編集", () => edit(p.id, { kind: "result", id: p.id })),
+  );
+  if (p.songId)
+    actions.append(
+      button("履歴を見る", () => details(p.songId), "text-button"),
+    );
+  root.append(actions);
 }
+
 function edit(id, origin = null) {
   editOrigin = origin || editOrigin || { kind: tab };
   const p = state.performances.find((p) => p.id === id);
-  heading(p ? "記録を編集" : "手入力で記録");
+  heading(p ? "記録を編集" : "記録を追加");
   if (id !== ephemeralId) release();
   showPhoto();
   const form = el("form", null, { noValidate: true });
@@ -585,12 +670,12 @@ function edit(id, origin = null) {
     fieldErrors = {};
   const errors = el("p", "", { className: "error", role: "alert" });
   for (const [name, title, value, type] of [
-    ["date", "歌った日付", p?.sungDate || "", "date"],
+    ["date", "歌った日付", entryDate(p), "date"],
     ["title", "曲名", p?.titleCandidate || "", "text"],
     ["artist", "アーティスト", p?.artistCandidate || "", "text"],
     [
       "score",
-      "点数（0〜100点、小数3桁まで）",
+      "点数",
       p?.scoreMilli === null || !p ? "" : String(p.scoreMilli / 1000),
       "text",
     ],
@@ -602,7 +687,10 @@ function edit(id, origin = null) {
       value,
       maxLength: 1000,
     });
-    if (name === "score") input.inputMode = "decimal";
+    if (name === "score") {
+      input.inputMode = "decimal";
+      input.placeholder = "例：85.123";
+    }
     input.oninput = () => (dirty = true);
     fields[name] = input;
     const message = el("p", "", {
@@ -814,31 +902,23 @@ function orderView(songId, date, after = () => details(songId)) {
 }
 function settingsView() {
   heading("設定");
-  const disposeUpdates = mountUpdateControls(
-    root,
-    updates,
-    () => !dirty && !busy && !saving,
-  );
-  root.append(
-    el(
-      "p",
-      "記録はこの端末内に保存されます。写真は保存しません。端末のデータ消失に備え、手動でバックアップしてください。",
-    ),
-    el(
-      "p",
-      `バックアップ：${state.settings.lastUserConfirmedBackupAt ? new Date(state.settings.lastUserConfirmedBackupAt).toLocaleString("ja-JP") + " に保存を確認" : "保存は未確認"}`,
-    ),
-  );
-  if (
-    state.settings.lastUserConfirmedBackupRevision !== undefined &&
-    state.settings.lastUserConfirmedBackupRevision !== state.dataRevision
-  )
-    root.append(el("p", "バックアップ後に変更があります。"));
-  root.append(button("バックアップを保存", exportData, "primary"));
-  appendBackupDownload(root);
+  const data = section(el("h2", "記録の持ち運び"));
+  data
+    .querySelector("h2")
+    .append(
+      help(
+        "端末を替えるときや記録の控えを残すときに使います。記録は端末間で自動同期されません。",
+        "記録の持ち運び",
+      ),
+    );
+  data.append(button("記録をファイルに保存", exportData, "primary"));
+  appendBackupDownload(data);
   if (lastExport)
-    root.append(
-      button("ファイルに保存できたことを確認しました", async () => {
+    data.append(
+      el("p", "ダウンロードしたファイルの保存先を確認してください。", {
+        className: "muted",
+      }),
+      button("保存できた", async () => {
         await settings({
           lastUserConfirmedBackupAt: new Date().toISOString(),
           lastUserConfirmedBackupRevision: lastExport.revision,
@@ -847,27 +927,22 @@ function settingsView() {
         settingsView();
       }),
     );
-  const file = el("input", null, {
-    type: "file",
-    accept: ".json,application/json",
-    id: "restore",
-  });
-  const restoreError = el("p", "", {
-    role: "alert",
-    className: "error",
-    tabIndex: -1,
-  });
-  file.onchange = () => {
-    restoreError.textContent = "";
-    restore(file.files[0]).catch((error) => {
-      restoreError.textContent = error.message;
-      restoreError.focus();
-    });
-  };
-  root.append(
-    el("label", "ファイルから復元", { htmlFor: "restore" }),
-    file,
-    restoreError,
+  else if (state.settings.lastUserConfirmedBackupAt)
+    data.append(
+      el(
+        "p",
+        "保存確認：" +
+          new Date(state.settings.lastUserConfirmedBackupAt).toLocaleDateString(
+            "ja-JP",
+          ),
+        { className: "muted" },
+      ),
+    );
+  const add = fold("ファイルの記録を追加");
+  add.append(
+    el("p", "今の記録を残して、過去データや別の端末の記録を追加します。", {
+      className: "muted",
+    }),
   );
   const appendFile = el("input", null, {
     type: "file",
@@ -886,17 +961,61 @@ function settingsView() {
       appendError.focus();
     });
   };
-  root.append(
-    el("h2", "記録ファイルを追加"),
-    el(
-      "p",
-      "現在の記録を残して、過去の記録や別の端末のJSONファイルを追加できます。",
-    ),
-    el("label", "記録を追加する（JSON）", { htmlFor: "append-records" }),
+  add.append(
+    el("label", "追加する記録ファイル", { htmlFor: "append-records" }),
     appendFile,
     appendError,
   );
-  const disposeStorage = mountStorageControls(root, updates);
+  const replace = fold("保存したファイルで置き換える");
+  replace.append(
+    el(
+      "p",
+      "現在の記録を全て置き換えます。端末の買い替えや、保存した状態に戻すときに使います。",
+      { className: "muted" },
+    ),
+  );
+  const file = el("input", null, {
+    type: "file",
+    accept: ".json,application/json",
+    id: "restore",
+  });
+  const error = el("p", "", {
+    role: "alert",
+    className: "error",
+    tabIndex: -1,
+  });
+  file.onchange = () => {
+    error.textContent = "";
+    restore(file.files[0]).catch((e) => {
+      error.textContent = e.message;
+      error.focus();
+    });
+  };
+  replace.append(
+    el("label", "置き換えに使うファイル", { htmlFor: "restore" }),
+    file,
+    error,
+  );
+  data.append(add, replace);
+  root.append(data);
+  const disposeUpdates = mountUpdateControls(
+    root,
+    updates,
+    () => !dirty && !busy && !saving,
+  );
+  const advanced = fold("うまく動かないとき");
+  const disposeStorage = mountStorageControls(advanced, updates);
+  root.append(advanced);
+  const install = fold("ホーム画面に追加するには");
+  install.append(
+    el(
+      "p",
+      "iPhoneではSafariの共有メニューから「ホーム画面に追加」を選べます。別の開き方では記録が共有されない場合があるため、先にファイルへ保存してください。",
+      { className: "muted" },
+    ),
+  );
+  root.append(install);
+  root.append(el("p", `バージョン ${APP_VERSION}`, { className: "version" }));
   viewCleanup = () => {
     disposeUpdates();
     disposeStorage();
@@ -968,7 +1087,7 @@ async function showAppendReview(payload, current = null, message = "") {
     root.append(
       el(
         "p",
-        `${merged.orderGroups}曲で既存記録と歌った日が重なります。追加後に「要確認」から同日の順番を確認してください。`,
+        `${merged.orderGroups}曲で既存記録と歌った日が重なります。追加後に「見直し」から同日の順番を確認してください。`,
       ),
     );
   if (merged.duplicates)
@@ -1136,18 +1255,7 @@ function prepare() {
   return updates.prepare();
 }
 updates.subscribe((next) => {
-  const changed = ocrReady !== next.ready;
   ocrReady = next.ready;
-  prep.textContent = next.preparation;
-  if (
-    changed &&
-    tab === "import" &&
-    !busy &&
-    !dirty &&
-    !saving &&
-    root.querySelector("h1")?.textContent === "取り込み"
-  )
-    importView();
 });
 window.addEventListener("beforeunload", (e) => {
   if (dirty || busy) {
@@ -1171,17 +1279,6 @@ const reloadGuard = createReloadGuard(
 try {
   await refresh();
   render();
-  if (
-    !navigator.standalone &&
-    !matchMedia("(display-mode: standalone)").matches
-  ) {
-    const guide = el(
-      "p",
-      "iPhoneではSafariの共有メニューから「ホーム画面に追加」し、追加したアイコンで開いて準備を完了してください。Safariに既存記録がある場合は先に手動バックアップしてください。",
-    );
-    document.querySelector("header").after(guide);
-    guide.className = "card";
-  }
   prepare();
 } catch (e) {
   heading("記録を開けませんでした");

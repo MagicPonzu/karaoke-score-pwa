@@ -1,3 +1,4 @@
+import { validCategory } from "./categories.js";
 export const FORMAT = "karaoke-score-backup";
 export const reasons = {
   missing: "未入力の項目があります",
@@ -214,7 +215,8 @@ export function validateBackup(b) {
       !s.artist.trim() ||
       s.artist.length > 1000 ||
       s.normalizedKey !== key(s.title, s.artist) ||
-      keys.has(s.normalizedKey)
+      keys.has(s.normalizedKey) ||
+      (s.category !== undefined && !validCategory(s.category))
     )
       bad();
     ids.add(s.id);
@@ -224,6 +226,7 @@ export function validateBackup(b) {
       title: s.title,
       artist: s.artist,
       normalizedKey: s.normalizedKey,
+      ...(s.category === undefined ? {} : { category: s.category }),
     });
   }
   const songIds = new Set(ids),

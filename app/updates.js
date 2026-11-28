@@ -28,7 +28,7 @@ export function createUpdates({
   let checking = false;
   let cleaning = false;
   let ready = false;
-  let status = "更新を確認できます。";
+  let status = "新しいバージョンを確認できます。";
   let preparation = "オフライン準備を確認しています。";
   let disposed = false;
   let prepareAttempt = 0;
@@ -70,13 +70,13 @@ export function createUpdates({
       if (worker.state === "installed") {
         installedWorker = worker;
         status = serviceWorker.controller
-          ? "新しい本体の準備ができました。「更新を適用」を押してください。"
-          : "本体の準備ができました。";
+          ? "新しいバージョンの準備ができました。「最新版を使う」を押してください。"
+          : "アプリの準備ができました。";
       } else if (worker.state === "activated") {
         if (installedWorker === worker) installedWorker = null;
       } else if (worker.state === "redundant" && !retired) {
         status =
-          "新しい本体を準備できませんでした。通信を確認して再試行してください。";
+          "新しいバージョンを準備できませんでした。通信を確認して再試行してください。";
       }
       // The registration's waiting/installing properties settle with this event.
       queueMicrotask(notify);
@@ -92,7 +92,7 @@ export function createUpdates({
     if (value) {
       const found = () => {
         watchWorker(value.installing);
-        status = "新しい本体を準備しています。完了すると適用できます。";
+        status = "新しいバージョンを準備しています。完了すると適用できます。";
         notify();
       };
       value.addEventListener("updatefound", found);
@@ -105,7 +105,7 @@ export function createUpdates({
   async function ensureRegistration() {
     if (!serviceWorker)
       throw Error(
-        "この環境では本体の準備・更新を利用できません。HTTPSで開いてください。",
+        "この環境ではアプリの更新を利用できません。HTTPSで開いてください。",
       );
     if (registration) return registration;
     const existing = serviceWorker.getRegistration
@@ -118,7 +118,7 @@ export function createUpdates({
       existing ||
         (await bounded(
           serviceWorker.register("./sw.js"),
-          "本体の登録が終わりませんでした。通信を確認して再試行してください。",
+          "アプリの登録が終わりませんでした。通信を確認して再試行してください。",
         )),
     );
   }
@@ -130,7 +130,7 @@ export function createUpdates({
         () =>
           finish(
             Error(
-              "本体の準備が終わりませんでした。通信を確認して再試行してください。",
+              "アプリの準備が終わりませんでした。通信を確認して再試行してください。",
             ),
           ),
         installTimeoutMs,
@@ -138,7 +138,7 @@ export function createUpdates({
       const changed = () => {
         if (["installed", "activated"].includes(worker.state)) finish();
         if (worker.state === "redundant")
-          finish(Error("資材の準備に失敗しました。再試行してください。"));
+          finish(Error("ファイルの準備に失敗しました。再試行してください。"));
       };
       const finish = (error) => {
         clearTimeout(timer);
@@ -170,7 +170,7 @@ export function createUpdates({
     });
   }
   async function cleanAssets() {
-    if (cleaning) return { removed: 0, message: "資材を整理しています。" };
+    if (cleaning) return { removed: 0, message: "ファイルを整理しています。" };
     cleaning = true;
     notify();
     let result;
@@ -191,22 +191,22 @@ export function createUpdates({
       notify();
     }
     const reasons = {
-      "not-ready": "現在の本体の準備が終わってから、もう一度お試しください。",
+      "not-ready": "現在のアプリの準備が終わってから、もう一度お試しください。",
       "old-pages":
         "古い本体の画面が開いています。このアプリの他のタブや画面を閉じてから再試行してください。",
       "update-pending":
-        "更新の準備中です。更新を適用してから整理してください。",
+        "更新の準備中です。最新版を使うしてから整理してください。",
       unavailable:
-        "この環境では資材を整理できませんでした。通常の保存は引き続き使えます。",
+        "この環境ではファイルを整理できませんでした。通常の保存は引き続き使えます。",
     };
     return {
       ...result,
       message:
         result.reason === "complete"
           ? result.removed
-            ? result.removed + "世代分の古い資材を整理しました。"
-            : "整理できる古い資材はありません。"
-          : reasons[result.reason] || "資材を確認できませんでした。",
+            ? result.removed + "世代分の古いファイルを整理しました。"
+            : "整理できる古いファイルはありません。"
+          : reasons[result.reason] || "ファイルを確認できませんでした。",
     };
   }
 
@@ -215,7 +215,7 @@ export function createUpdates({
     const attempt = ++prepareAttempt;
     preparing = true;
     preparation =
-      "アプリと文字読み取りの資材を準備中です。初回は通信が必要です。";
+      "アプリと文字読み取りのファイルを準備中です。初回は通信が必要です。";
     notify();
     try {
       // Capacity is informative; failure must not prevent checking an existing offline copy.
@@ -243,7 +243,7 @@ export function createUpdates({
         "CHECK_READY",
       );
       if (info?.ready === false && build && info.version === build) {
-        preparation = "不足しているアプリ資材を取得しています。";
+        preparation = "不足しているアプリファイルを取得しています。";
         notify();
         const repaired = await ask(
           value.active || value.waiting || installing,
@@ -253,22 +253,22 @@ export function createUpdates({
         if (repaired?.ready) info = repaired;
         else if (repaired?.reason === "new-version") {
           status =
-            "新しい本体への更新が必要です。「更新を確認」を押してください。";
+            "新しいバージョンへの更新が必要です。「新しいバージョンを確認」を押してください。";
         }
       }
       ready = info?.ready === true;
       if (ready && build && info.version === build && !value.waiting)
         void cleanAssets();
       preparation = ready
-        ? "オフライン準備済み"
-        : "オフライン準備が必要です。設定から再試行してください。";
+        ? "読み取りを使えます。"
+        : "読み取り用ファイルの確認が必要です。設定から再試行してください。";
       if (value.waiting)
         status =
-          "新しい本体の準備ができました。「更新を適用」を押してください。";
+          "新しいバージョンの準備ができました。「最新版を使う」を押してください。";
     } catch (error) {
       preparation = updateMessage(
         error,
-        "本体の準備を完了できませんでした。通信を確認して再試行してください。保存済みの記録は変更していません。",
+        "アプリの準備を完了できませんでした。通信を確認して再試行してください。保存済みの記録は変更していません。",
       );
     } finally {
       if (attempt === prepareAttempt) {
@@ -282,7 +282,7 @@ export function createUpdates({
   async function check() {
     if (checking) return snapshot();
     checking = true;
-    status = "更新を確認しています…";
+    status = "新しいバージョンを確認しています…";
     notify();
     try {
       const value = await ensureRegistration();
@@ -293,14 +293,14 @@ export function createUpdates({
       watchWorker(value.installing);
       watchWorker(value.waiting);
       status = value.waiting
-        ? "新しい本体の準備ができました。「更新を適用」を押してください。"
+        ? "新しいバージョンの準備ができました。「最新版を使う」を押してください。"
         : value.installing
-          ? "新しい本体を準備しています。完了すると適用できます。"
+          ? "新しいバージョンを準備しています。完了すると適用できます。"
           : "更新の確認が終わりました。現在適用できる更新はありません。";
     } catch (error) {
       status = updateMessage(
         error,
-        "更新を確認できませんでした。通信を確認してもう一度お試しください。保存済みの記録は変更していません。",
+        "新しいバージョンを確認できませんでした。通信を確認してもう一度お試しください。保存済みの記録は変更していません。",
       );
     } finally {
       checking = false;
@@ -309,7 +309,7 @@ export function createUpdates({
     return snapshot();
   }
   function apply(canApply = () => true) {
-    if (cleaning) throw Error("資材の整理が終わるまでお待ちください。");
+    if (cleaning) throw Error("ファイルの整理が終わるまでお待ちください。");
     if (!canApply())
       throw Error("編集中・読み取り中・保存中は更新できません。");
     const worker =
@@ -317,9 +317,9 @@ export function createUpdates({
       (installedWorker?.state === "installed" ? installedWorker : null);
     if (!worker)
       throw Error(
-        "適用できる更新はありません。「更新を確認」をお試しください。",
+        "適用できる更新はありません。「新しいバージョンを確認」をお試しください。",
       );
-    status = "更新を適用しています…";
+    status = "最新版を使うしています…";
     notify();
     worker.postMessage("ACTIVATE");
   }

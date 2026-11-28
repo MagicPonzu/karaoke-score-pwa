@@ -11,7 +11,7 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"
     />
-    <title>うたの記録</title>
+    <title>カラオケ記録</title>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./style.css" />
@@ -20,15 +20,14 @@
   </head>
   <body>
     <header>
-      <strong>うたの記録</strong><span>手入力版 __APP_VERSION__</span>
+      <strong>カラオケ記録</strong>
     </header>
-    <div id="preparation" role="status"></div>
     <p id="notice" role="status" aria-live="polite"></p>
     <main id="app"></main>
     <nav aria-label="メイン">
       <button data-tab="songs">曲一覧</button
-      ><button data-tab="import">取り込み</button
-      ><button data-tab="review">要確認</button
+      ><button data-tab="import">記録する</button
+      ><button data-tab="review">見直し</button
       ><button data-tab="settings">設定</button>
     </nav>
   </body>

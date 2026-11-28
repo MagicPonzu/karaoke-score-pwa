@@ -1,4 +1,4 @@
-import { validDate, scoreValue } from "./domain.js";
+import { validDate, scoreValue, today } from "./domain.js";
 
 // Empty fields are allowed and become reviewable records, as in the domain rules.
 export function recordInputErrors(input, badDateInput = false) {
@@ -16,3 +16,6 @@ export function recordInputErrors(input, badDateInput = false) {
   }
   return errors;
 }
+
+export const entryDate = (existing, localToday = today()) =>
+  existing ? existing.sungDate || "" : localToday;

@@ -4,7 +4,7 @@ const mib = (bytes) => (bytes / 1024 / 1024).toFixed(1) + " MiB";
 
 export function mountStorageControls(parent, updates) {
   let closed = false;
-  const usage = el("p", "保存領域を確認しています。");
+  const usage = el("p", "使用容量を確認しています。");
   const retention = el("p");
   const status = el("p", "", { role: "status" });
   status.setAttribute("aria-live", "polite");
@@ -24,7 +24,7 @@ export function mountStorageControls(parent, updates) {
     hold.hidden = !info.canRequest || info.persisted === true;
   };
   const hold = button(
-    "データの保持を端末に依頼",
+    "記録を消えにくくする",
     async () => {
       const result = await requestRetention();
       if (closed) return;
@@ -41,7 +41,7 @@ export function mountStorageControls(parent, updates) {
     },
   );
   const clean = button(
-    "使っていない古い資材を整理",
+    "一時ファイルを整理",
     async () => {
       const result = await updates.cleanAssets();
       status.textContent = result.message;
@@ -53,13 +53,16 @@ export function mountStorageControls(parent, updates) {
     },
   );
   const box = section(
-    el("h2", "保存領域"),
+    el("h2", "端末の保存容量"),
     usage,
     retention,
-    el("p", "記録を保持したまま、使っていないアプリ資材を整理できます。"),
+    el(
+      "p",
+      "動作が不安定なときに、使っていない一時ファイルを整理できます。歌唱記録は残ります。",
+    ),
     clean,
     hold,
-    button("保存領域を確認", updateInfo),
+    button("使用容量を確認", updateInfo),
     status,
   );
   parent.append(box);
