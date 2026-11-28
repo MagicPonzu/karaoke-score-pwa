@@ -1,3 +1,4 @@
+import { pieChart } from "./pie-chart.js";
 import { el, button, section, fold, help, scoreNode } from "./ui.js";
 import { statistics } from "./statistics.js";
 import { categoryFilterOptions, categoryLabel } from "./categories.js";
@@ -102,8 +103,52 @@ export function mountStatistics(
       content.append(
         button(`未確認の記録 ${stats.pending}件`, onReview, "text-button"),
       );
+    const chartFold = (title, key) => {
+      const box = fold(title);
+      box.open = preferences.charts?.[key] ?? key === "score";
+      box.ontoggle = () => {
+        (preferences.charts ??= {})[key] = box.open;
+      };
+      return box;
+    };
+    const distribution = chartFold("点数の分布", "score");
+    distribution.append(
+      pieChart("点数の分布", stats.bands, {
+        emptyText: "確認済みの点数がありません。",
+      }),
+    );
+    const artists = chartFold("アーティスト別の歌唱回数", "artists");
+    artists.append(pieChart("アーティスト別の歌唱回数", stats.artists));
+    const categories = table(
+      "カテゴリ別の歌唱回数",
+      stats.categories,
+      "カテゴリ",
+    );
+    categories.open = preferences.charts?.categories ?? false;
+    categories.ontoggle = () => {
+      (preferences.charts ??= {}).categories = categories.open;
+    };
+    const colors = {
+      "": "#64748b",
+      jpop: "#2563eb",
+      vocaloid: "#10b981",
+      anime: "#8b5cf6",
+      other: "#f59e0b",
+    };
+    categories.insertBefore(
+      pieChart(
+        "カテゴリ別の歌唱回数",
+        stats.categories.map((item) => ({
+          ...item,
+          color: colors[item.value],
+        })),
+      ),
+      categories.querySelector(".data-table-scroll"),
+    );
     content.append(
-      table("カテゴリ別", stats.categories, "カテゴリ"),
+      distribution,
+      artists,
+      categories,
       table(
         "月別",
         stats.months.map((item) => ({
@@ -113,23 +158,6 @@ export function mountStatistics(
         "月",
       ),
     );
-    const distribution = fold("点数の分布");
-    for (const band of stats.bands) {
-      const row = el("div", null, { className: "band-row" });
-      const meter = el("meter", null, {
-        min: 0,
-        max: Math.max(1, stats.scoreCount),
-        value: band.count,
-      });
-      meter.setAttribute("aria-label", band.label);
-      row.append(
-        el("span", band.label),
-        meter,
-        el("strong", `${band.count}回`),
-      );
-      distribution.append(row);
-    }
-    content.append(distribution);
     const songs = fold(`曲別データ ${stats.songs.length}曲`);
     songs.open = true;
     const search = el("input", null, {

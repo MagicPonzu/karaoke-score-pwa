@@ -46,8 +46,17 @@ export function statistics(songs, performances, category = "all") {
       (category === "none" && !p.songId),
   );
   const bySong = new Map(),
-    byMonth = new Map();
+    byMonth = new Map(),
+    byArtist = new Map();
+  const songById = new Map(songs.map((song) => [song.id, song]));
   for (const record of records) {
+    const artist =
+      (
+        songById.get(record.songId)?.artist ||
+        record.artistCandidate ||
+        ""
+      ).trim() || "アーティスト不明";
+    byArtist.set(artist, (byArtist.get(artist) || 0) + 1);
     if (!bySong.has(record.songId)) bySong.set(record.songId, []);
     bySong.get(record.songId).push(record);
     const month =
@@ -59,6 +68,11 @@ export function statistics(songs, performances, category = "all") {
   }
   return {
     ...totals(records),
+    artists: [...byArtist]
+      .map(([label, count]) => ({ label, count }))
+      .sort(
+        (a, b) => b.count - a.count || a.label.localeCompare(b.label, "ja"),
+      ),
     songs: selected
       .filter((song) => bySong.has(song.id))
       .map((song) => ({ ...song, ...totals(bySong.get(song.id)) })),
