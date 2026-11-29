@@ -78,3 +78,38 @@ export function textRegion(image, region, cutoff = 45, channel = 0) {
     ],
   };
 }
+
+// Remove the uneven background at the scale of the character strokes.
+export function localTextContrast(image, channel) {
+  const { width, height, data } = image,
+    stride = width + 1;
+  const sums = new Int32Array(stride * (height + 1));
+  for (let y = 0; y < height; y++) {
+    let row = 0;
+    for (let x = 0; x < width; x++) {
+      row += data[(y * width + x) * 4 + channel];
+      sums[(y + 1) * stride + x + 1] = sums[y * stride + x + 1] + row;
+    }
+  }
+  const radius = Math.max(3, Math.round(height / 7));
+  const out = new Uint8ClampedArray(data.length);
+  for (let y = 0; y < height; y++) {
+    const top = Math.max(0, y - radius),
+      bottom = Math.min(height, y + radius + 1);
+    for (let x = 0; x < width; x++) {
+      const left = Math.max(0, x - radius),
+        right = Math.min(width, x + radius + 1);
+      const total =
+        sums[bottom * stride + right] -
+        sums[top * stride + right] -
+        sums[bottom * stride + left] +
+        sums[top * stride + left];
+      const offset = (y * width + x) * 4;
+      const background = total / ((right - left) * (bottom - top));
+      const value = 128 + 3 * (data[offset + channel] - background);
+      out[offset] = out[offset + 1] = out[offset + 2] = value;
+      out[offset + 3] = 255;
+    }
+  }
+  return { width, height, data: out, channels: 4 };
+}

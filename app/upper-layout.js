@@ -1,5 +1,5 @@
 import { scorePanel } from "./panel-geometry.js";
-import { textRegion } from "./region-text.js";
+import { localTextContrast, textRegion } from "./region-text.js";
 import { validDate } from "./domain.js";
 import {
   cropRegion,
@@ -518,14 +518,67 @@ export async function readUpperScreen(
           );
     }
   }
-  const values = Object.fromEntries(
-    Object.entries(results).map(([k, v]) => [
-      k,
-      k === "score"
-        ? chooseUpperScore(v)
-        : choose(v, k === "title" ? 30 : 40, 75),
-    ]),
-  );
+  const selectedValues = () =>
+    Object.fromEntries(
+      Object.entries(results).map(([k, v]) => [
+        k,
+        k === "score"
+          ? chooseUpperScore(v)
+          : choose(v, k === "title" ? 30 : 40, 75),
+      ]),
+    );
+  if (
+    family === "heart" &&
+    !aligned &&
+    (check.remainingMs?.() ?? Infinity) > 1400 &&
+    !upperTextCorroborated(results.artist)
+  ) {
+    // Preserve the result of the usual passes if this optional read hits the deadline.
+    check({
+      ...selectedValues(),
+      layout: "heart-bonus",
+      parserVersion: "photo-0.8",
+      unknown: true,
+      supported: true,
+      diagnostics: { results },
+    });
+    const contrastReads = [];
+    for (const [channel, cutoffs] of [
+      [0, [166]],
+      [1, [166, 188]],
+    ]) {
+      if ((check.remainingMs?.() ?? Infinity) < 850) break;
+      const contrast = localTextContrast(rawFields.artist, channel);
+      for (const cutoff of cutoffs) {
+        if ((check.remainingMs?.() ?? Infinity) < 850) break;
+        const pixels = textRegion(contrast, [0, 0, 1, 1], cutoff);
+        if (!pixels) continue;
+        const data = await recognize(pixels);
+        contrastReads.push({
+          value: cleanUpperText(data),
+          confidence: data.confidence,
+          source: `contrast/${channel}/${cutoff}`,
+          text: data.text,
+        });
+      }
+    }
+    const corroborated = contrastReads.filter(
+      (item) =>
+        item.value &&
+        item.confidence >= 50 &&
+        (contrastReads.some(
+          (other) =>
+            other.value === item.value &&
+            other.confidence >= 50 &&
+            other.source.split("/")[1] !== item.source.split("/")[1],
+        ) ||
+          results.artist.some(
+            (other) => other.value === item.value && other.confidence >= 50,
+          )),
+    );
+    results.artist.push(...corroborated);
+  }
+  const values = selectedValues();
   if (inferred) {
     const uiLabel = /^(ゲスト|前回|前々回|最高|全国平均|分析レポート)$/u;
     if (
