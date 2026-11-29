@@ -2,7 +2,7 @@ import { histogram } from "./histogram.js";
 import { pieChart } from "./pie-chart.js";
 import { el, button, section, fold, help, scoreNode } from "./ui.js";
 import { statistics } from "./statistics.js";
-import { categoryFilterOptions, categoryLabel } from "./categories.js";
+import { selectableCategoryFilters, categoryLabel } from "./categories.js";
 
 const date = (value) => value?.replaceAll("-", "/") || "日付なし";
 export function mountStatistics(
@@ -19,7 +19,11 @@ export function mountStatistics(
       ),
     );
   const category = el("select", null, { id: "data-category" });
-  for (const [value, label] of categoryFilterOptions)
+  for (const [value, label] of selectableCategoryFilters(
+    data.settings,
+    data.songs,
+    preferences.category,
+  ))
     category.append(el("option", label, { value }));
   category.value = preferences.category || "all";
   const filter = el("div", null, { className: "quick-filter" });

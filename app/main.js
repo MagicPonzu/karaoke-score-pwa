@@ -26,9 +26,10 @@ import { mountUpdateControls } from "./updates-view.js";
 import { mountStatistics } from "./statistics-view.js";
 import {
   categoryLabel,
-  categoryOptions,
   categoryMatches,
   categoryFilterOptions,
+  selectableCategories,
+  selectableCategoryFilters,
 } from "./categories.js";
 import { recordInputErrors, entryDate } from "./form-fields.js";
 import { readBackup, backupRequired, attemptRestore } from "./backups.js";
@@ -43,6 +44,14 @@ import {
 } from "./song-suggestions.js";
 import { mergeRecords, attemptAppend } from "./record-import.js";
 import { APP_VERSION, APP_BUILD } from "./version.js";
+import {
+  preferences,
+  averageLabel,
+  averageDescription,
+  compareHistory,
+  entryCategory,
+} from "./preferences.js";
+import { mountPreferences } from "./preferences-view.js";
 const root = document.querySelector("#app"),
   notice = document.querySelector("#notice");
 let state,
@@ -176,6 +185,17 @@ async function settings(values) {
     saving = false;
   }
 }
+async function runSettingsAction(action) {
+  const hadDraft = dirty;
+  if (!(await leave())) return false;
+  try {
+    await action();
+    return true;
+  } catch (error) {
+    dirty = hadDraft;
+    throw error;
+  }
+}
 async function navigate(next) {
   if (!(await leave())) return;
   notice.textContent = "";
@@ -261,7 +281,10 @@ function songs({ restore = false, focusId = null } = {}) {
   root
     .querySelector("h1")
     .append(
-      help("一覧の点数は、新しい歌唱ほど重く計算した平均です。", "一覧の点数"),
+      help(
+        `${averageLabel(state.settings)}。${averageDescription(state.settings)} 設定で計算方法を変更できます。`,
+        "一覧の点数",
+      ),
     );
   const search = el("input", null, {
     type: "search",
@@ -271,7 +294,11 @@ function songs({ restore = false, focusId = null } = {}) {
   });
   search.setAttribute("aria-label", "曲・アーティストを検索");
   const categorySelect = el("select", null, { id: "category-filter" });
-  for (const [value, label] of categoryFilterOptions)
+  for (const [value, label] of selectableCategoryFilters(
+    state.settings,
+    state.songs,
+    categoryFilter,
+  ))
     categorySelect.append(el("option", label, { value }));
   categorySelect.value = categoryFilter;
   categorySelect.onchange = () => {
@@ -333,7 +360,7 @@ function songs({ restore = false, focusId = null } = {}) {
       }))
       .map((song) => ({
         ...song,
-        avg: average(song.ps),
+        avg: average(song.ps, state.settings),
         lastSungDate: latestSungDate(song.ps),
       }))
       .filter(
@@ -445,11 +472,14 @@ function details(id) {
   root.append(el("p", song.artist, { className: "song-artist" }));
   const records = state.performances
     .filter((p) => p.songId === id)
-    .sort(
-      (a, b) =>
-        (b.sungDate || "").localeCompare(a.sungDate || "") ||
-        (b.sameDayOrder || 0) - (a.sameDayOrder || 0),
+    .sort((a, b) =>
+      compareHistory(a, b, preferences(state.settings).historyOrder),
     );
+  const averageBox = section(
+    el("h2", averageLabel(state.settings)),
+    scoreNode(average(records, state.settings)),
+  );
+  root.append(averageBox);
   root.append(scoreTrend(records));
   const title = el("h2", `歌唱記録 ${records.length}回`, {
     className: "history-heading",
@@ -501,7 +531,9 @@ function details(id) {
     maxLength: 1000,
   });
   const category = el("select", null, { id: "song-category" });
-  for (const [value, title] of categoryOptions)
+  for (const [value, title] of selectableCategories(state.settings, [
+    song.category || "",
+  ]))
     category.append(el("option", title, { value }));
   category.value = song.category || "";
   const error = el("p", "", { className: "error", role: "alert" });
@@ -765,7 +797,9 @@ function resultView(p, elapsed, timedOut, unsupported = false, layout = "") {
   const song = state.songs.find((song) => song.id === p.songId);
   if (song && preview) {
     const category = el("select", null, { id: "result-category" });
-    for (const [value, label] of categoryOptions)
+    for (const [value, label] of selectableCategories(state.settings, [
+      song.category || "",
+    ]))
       category.append(el("option", label, { value }));
     category.value = song.category || "";
     const savedCategory = el("p", "", { role: "status", className: "muted" });
@@ -955,12 +989,16 @@ function edit(id, origin = null, suggestedSong = null) {
     id: "record-category",
     name: "category",
   });
-  for (const [value, label] of categoryOptions)
-    category.append(el("option", label, { value }));
   const existingSong = state.songs.find(
     (song) => song.id === (suggestedSong?.id || p?.songId),
   );
-  category.value = existingSong?.category || "";
+  const paintCategory = (value) => {
+    category.replaceChildren();
+    for (const [key, label] of selectableCategories(state.settings, [value]))
+      category.append(el("option", label, { value: key }));
+    category.value = value;
+  };
+  paintCategory(entryCategory(state.settings, p, existingSong));
   fields.category = category;
   const categoryError = el("p", "", {
     id: "record-category-error",
@@ -986,7 +1024,8 @@ function edit(id, origin = null, suggestedSong = null) {
         song.title === title && song.artist === fields.artist.value.trim(),
     );
     if ((song?.id || null) !== categorySongId) {
-      if (song || categorySongId) category.value = song?.category || "";
+      if (song || categorySongId)
+        paintCategory(entryCategory(state.settings, p, song));
       categorySongId = song?.id || null;
     }
   };
@@ -1197,6 +1236,12 @@ function orderView(songId, date, after = () => details(songId)) {
 }
 function settingsView() {
   heading("設定");
+  mountPreferences(root, state.settings, {
+    onSave: settings,
+    onDirty: (value) => {
+      dirty = value;
+    },
+  });
   const pending = state.performances.filter(
     (p) => p.status === "needsReview",
   ).length;
@@ -1212,21 +1257,29 @@ function settingsView() {
   data
     .querySelector("h2")
     .append(help("記録は端末間で自動同期されません。", "記録の持ち運び"));
-  data.append(button("記録をファイルに保存", exportData, "primary"));
+  data.append(
+    button(
+      "記録をファイルに保存",
+      () => runSettingsAction(exportData),
+      "primary",
+    ),
+  );
   appendBackupDownload(data);
   if (lastExport)
     data.append(
       el("p", "ダウンロードしたファイルの保存先を確認してください。", {
         className: "muted",
       }),
-      button("保存できた", async () => {
-        await settings({
-          lastUserConfirmedBackupAt: new Date().toISOString(),
-          lastUserConfirmedBackupRevision: lastExport.revision,
-        });
-        lastExport = null;
-        settingsView();
-      }),
+      button("保存できた", () =>
+        runSettingsAction(async () => {
+          await settings({
+            lastUserConfirmedBackupAt: new Date().toISOString(),
+            lastUserConfirmedBackupRevision: lastExport.revision,
+          });
+          lastExport = null;
+          settingsView();
+        }),
+      ),
     );
   else if (state.settings.lastUserConfirmedBackupAt)
     data.append(
@@ -1255,12 +1308,17 @@ function settingsView() {
     className: "error",
     tabIndex: -1,
   });
-  appendFile.onchange = () => {
+  appendFile.onchange = async () => {
     appendError.textContent = "";
-    restore(appendFile.files[0], "append").catch((error) => {
+    const selected = appendFile.files[0];
+    if (!selected) return;
+    try {
+      if (!(await runSettingsAction(() => restore(selected, "append"))))
+        appendFile.value = "";
+    } catch (error) {
       appendError.textContent = error.message;
       appendError.focus();
-    });
+    }
   };
   add.append(
     el("label", "追加する記録ファイル", { htmlFor: "append-records" }),
@@ -1285,12 +1343,16 @@ function settingsView() {
     className: "error",
     tabIndex: -1,
   });
-  file.onchange = () => {
+  file.onchange = async () => {
     error.textContent = "";
-    restore(file.files[0]).catch((e) => {
+    const selected = file.files[0];
+    if (!selected) return;
+    try {
+      if (!(await runSettingsAction(() => restore(selected)))) file.value = "";
+    } catch (e) {
       error.textContent = e.message;
       error.focus();
-    });
+    }
   };
   replace.append(
     el("label", "置き換えに使うファイル", { htmlFor: "restore" }),
@@ -1304,7 +1366,7 @@ function settingsView() {
     updates,
     () => !dirty && !busy && !saving,
   );
-  const advanced = fold("うまく動かないとき");
+  const advanced = fold("保存容量と記録の保護");
   const disposeStorage = mountStorageControls(advanced, updates);
   root.append(advanced);
   const install = fold("ホーム画面に追加するには");
@@ -1586,6 +1648,7 @@ const reloadGuard = createReloadGuard(
 
 try {
   await refresh();
+  tab = preferences(state.settings).startTab;
   render();
   prepare();
 } catch (e) {

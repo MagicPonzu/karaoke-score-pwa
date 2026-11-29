@@ -1,4 +1,5 @@
 import { validCategory } from "./categories.js";
+import { preferences } from "./preferences.js";
 export const FORMAT = "karaoke-score-backup";
 export const reasons = {
   missing: "未入力の項目があります",
@@ -30,17 +31,31 @@ export function scoreValue(v) {
     throw Error("点数は0〜100、小数3桁までで入力してください。");
   return Math.round(Number(v) * 1000);
 }
-export function average(records) {
-  let n = 0,
-    d = 0;
-  for (const p of records
-    .filter((p) => p.status === "confirmed")
+export function average(records, options) {
+  const config = preferences(options);
+  let eligible = records
+    .filter(
+      (p) =>
+        p.status === "confirmed" &&
+        Number.isInteger(p.scoreMilli) &&
+        p.scoreMilli >= 0 &&
+        p.scoreMilli <= 100000,
+    )
     .sort(
       (a, b) =>
-        a.sungDate.localeCompare(b.sungDate) || a.sameDayOrder - b.sameDayOrder,
-    )) {
-    n = p.scoreMilli / 1000 + 0.8 * n;
-    d = 1 + 0.8 * d;
+        (a.sungDate || "").localeCompare(b.sungDate || "") ||
+        (a.sameDayOrder || 0) - (b.sameDayOrder || 0) ||
+        (a.id || "").localeCompare(b.id || ""),
+    );
+  if (config.averageMode === "recent")
+    eligible = eligible.slice(-config.recentCount);
+  const decay =
+    config.averageMode === "weighted" ? config.previousWeight / 100 : 1;
+  let n = 0,
+    d = 0;
+  for (const p of eligible) {
+    n = p.scoreMilli / 1000 + decay * n;
+    d = 1 + decay * d;
   }
   return d ? n / d : null;
 }
