@@ -9,7 +9,7 @@
     <meta name="theme-color" content="#1559b7" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"
+      content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.googletagmanager.com; worker-src 'self'; connect-src 'self' https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; img-src 'self' blob: data: https://*.google-analytics.com; media-src 'self' blob:; style-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'"
     />
     <title>カラオケ記録</title>
     <link rel="manifest" href="./manifest.webmanifest" />

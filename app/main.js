@@ -1,3 +1,5 @@
+import { createAnalytics } from "./analytics.js";
+import { MEASUREMENT_ID } from "./analytics-config.js";
 import { scoreTrend } from "./score-trend.js";
 import {
   average,
@@ -50,6 +52,11 @@ import {
   entryCategory,
 } from "./preferences.js";
 import { mountPreferences } from "./preferences-view.js";
+const analytics = createAnalytics({
+  measurementId: MEASUREMENT_ID,
+  window,
+  document,
+});
 const root = document.querySelector("#app"),
   notice = document.querySelector("#notice");
 let state,
@@ -698,6 +705,7 @@ async function runOCR(file, source) {
     resultDraft = { ...values, source };
     const saved = saveRecord(resultDraft, state);
     await commit(saved.data);
+    analytics.recordAdded();
     ephemeralId = saved.record.id;
     resultDraft = null;
     busy = false;
@@ -723,6 +731,7 @@ async function runOCR(file, source) {
           await refresh();
           const saved = saveRecord(resultDraft, state);
           await commit(saved.data);
+          analytics.recordAdded();
           ephemeralId = saved.record.id;
           resultDraft = null;
           resultView(saved.record);
@@ -1099,6 +1108,7 @@ function edit(id, origin = null, suggestedSong = null) {
         keepSeparate: keep.checked,
       });
       await commit(saved.data);
+      if (!p) analytics.recordAdded();
       say("保存しました。");
       if (preview && id === ephemeralId) resultView(saved.record);
       else if (!p) {
@@ -1668,6 +1678,7 @@ const reloadGuard = createReloadGuard(
   () => location.reload(),
 );
 
+analytics.start();
 try {
   await refresh();
   render();

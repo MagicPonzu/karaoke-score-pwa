@@ -1,0 +1,1 @@
+export const MEASUREMENT_ID = "G-8YQY7YFFDB";
