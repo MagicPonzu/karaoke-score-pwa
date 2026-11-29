@@ -101,6 +101,72 @@ export function upperScore(text, decimalIndex) {
   else value = compact.match(/^(\d{2,3}\.\d{3})\.?$/)?.[1] || "";
   return value && Number(value) <= 100 ? value : "";
 }
+// Check only the large score on an alternate perspective, using two distinct
+// normalized digit images whose decimal position was found in the pixels.
+export async function readAlternateUpperScore(
+  worker,
+  frame,
+  family,
+  encode,
+  check,
+) {
+  const seenAnchors = new Set();
+  const seenPixels = new Set();
+  let candidate = "",
+    attempts = 0;
+  for (const level of [80, 120, 160, 200]) {
+    if ((check.remainingMs?.() ?? Infinity) < 700) break;
+    const anchor = findLargeScore(frame, level);
+    if (!anchor || anchor.type !== family) continue;
+    const key = [anchor.left, anchor.top, anchor.height, anchor.slope].join(
+      "/",
+    );
+    if (seenAnchors.has(key)) continue;
+    seenAnchors.add(key);
+    const crop = anchorCrop(frame, anchor, [
+      -0.12,
+      -0.12,
+      family === "gold" ? 4.15 : 3.5,
+      1.32,
+    ]);
+    for (const cutoff of [120, 80, 160]) {
+      if ((check.remainingMs?.() ?? Infinity) < 700 || attempts >= 4) return "";
+      const normalized = normalizeScore(
+        cropRegion(crop, [0, 0, 1, 1], cutoff, 20, 0),
+      );
+      if (!normalized || !Number.isInteger(normalized.decimalIndex)) continue;
+      // Identical results of binarization give the OCR engine the same evidence.
+      let hash = 2166136261;
+      for (let i = 0; i < normalized.data.length; i += 4)
+        hash = Math.imul(hash ^ normalized.data[i], 16777619);
+      const pixelKey = [
+        normalized.width,
+        normalized.height,
+        normalized.decimalIndex,
+        hash,
+      ].join("/");
+      if (seenPixels.has(pixelKey)) continue;
+      seenPixels.add(pixelKey);
+      if (attempts++ === 0)
+        await worker.setParameters({
+          tessedit_pageseg_mode: "13",
+          tessedit_char_whitelist: "0123456789.",
+          user_defined_dpi: "150",
+          tessedit_enable_doc_dict: "0",
+          classify_enable_learning: "0",
+        });
+      const { data } = await worker.recognize(await encode(normalized));
+      check();
+      const digits = data.text.replace(/\s/g, "");
+      if (!/^\d{5,6}$/.test(digits) || data.confidence < 75) continue;
+      const value = upperScore(digits, normalized.decimalIndex);
+      if (!value) continue;
+      if (candidate) return candidate === value ? value : "";
+      candidate = value;
+    }
+  }
+  return "";
+}
 export function upperDate(text) {
   const m = text.match(
     /(?<!\d)(20\d{2})\s*[/年.-]\s*(\d{2})\s*[/月.-]\s*(\d{2})(?!\d)/,

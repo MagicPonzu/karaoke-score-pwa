@@ -31,7 +31,11 @@ export function combinePhotoReads(primary, detail) {
   };
 }
 
-import { readUpperScreen, bonusFamily } from "./upper-layout.js";
+import {
+  readUpperScreen,
+  readAlternateUpperScore,
+  bonusFamily,
+} from "./upper-layout.js";
 import {
   cropRegion,
   normalizeScore,
@@ -614,11 +618,11 @@ async function readSinglePhoto(
   const smallScreen = (quad) =>
     Math.max(distance(quad[0], quad[1]), distance(quad[3], quad[2])) <
     image.width * 0.42;
-  let blue;
+  let blue, recovered;
   let correction = frame?.fitted ? frame : null;
   if (!correction && (check.remainingMs?.() ?? Infinity) >= 4000) {
     if (frame) blue = detectScreen(image, "blue");
-    const recovered = recoverScreen(image, frame, blue);
+    recovered = recoverScreen(image, frame, blue);
     // On the fallback path, only prioritize rectification when the normal
     // preview has little screen detail. Larger screens can use the raw layout.
     if (recovered && smallScreen(recovered)) correction = recovered;
@@ -652,7 +656,28 @@ async function readSinglePhoto(
     check,
   );
   check();
-  if (upperFirst) return { ...upperFirst, path: "geometry-upper" };
+  if (upperFirst) {
+    const result = { ...upperFirst, path: "geometry-upper" };
+    if (
+      !result.score &&
+      !needsCorrection &&
+      recovered &&
+      (check.remainingMs?.() ?? Infinity) >= 1300
+    ) {
+      check(result);
+      progress("画面の傾きを直して点数を読み取り中");
+      const family = result.layout === "heart-bonus" ? "heart" : "gold";
+      const score = await readAlternateUpperScore(
+        worker,
+        rectify(image, recovered),
+        family,
+        encode,
+        check,
+      );
+      if (score) return { ...result, score, unknown: true };
+    }
+    return result;
+  }
   if (blue === undefined) blue = detectScreen(image, "blue");
   let legacy;
   if (blue) {
