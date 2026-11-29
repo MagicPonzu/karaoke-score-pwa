@@ -4,8 +4,6 @@ export const preferenceDefaults = Object.freeze({
   averageMode: "weighted",
   previousWeight: 80,
   recentCount: 5,
-  startTab: "songs",
-  historyOrder: "newest",
   defaultCategory: "",
   hiddenCategories: Object.freeze([]),
 });
@@ -22,10 +20,6 @@ export function preferences(values = {}) {
   ])
     if (Number.isInteger(input[name]) && input[name] >= 1 && input[name] <= max)
       result[name] = input[name];
-  if (["songs", "import", "data", "settings"].includes(input.startTab))
-    result.startTab = input.startTab;
-  if (["newest", "oldest"].includes(input.historyOrder))
-    result.historyOrder = input.historyOrder;
   if (
     validCategory(input.defaultCategory) &&
     !result.hiddenCategories.includes(input.defaultCategory)
@@ -37,38 +31,33 @@ export function preferences(values = {}) {
 export function averageLabel(values) {
   const p = preferences(values);
   if (p.averageMode === "simple") return "単純平均";
-  if (p.averageMode === "recent") return `直近${p.recentCount}回の平均`;
-  return `加重平均（1回前の重み${p.previousWeight}%）`;
+  if (p.averageMode === "recent") return `最近${p.recentCount}回の平均`;
+  return "加重平均";
+}
+
+export function averageNote(values) {
+  const p = preferences(values);
+  return p.averageMode === "weighted" ? `1回前の重み ${p.previousWeight}%` : "";
 }
 
 export function averageDescription(values) {
   const p = preferences(values);
-  const scope = "確認済みの記録が対象です。";
-  if (p.averageMode === "simple")
-    return "すべての点数を同じ重みで平均します。" + scope;
-  if (p.averageMode === "recent")
-    return (
-      `歌った順に新しい${p.recentCount}回を同じ重みで平均します。${p.recentCount}回未満の曲は、ある分だけで計算します。` +
-      scope
-    );
+  if (p.averageMode !== "weighted") return "";
   const twoBack = Number((p.previousWeight ** 2 / 100).toFixed(2));
-  return (
-    `最新を100%、1回前を${p.previousWeight}%、2回前を${twoBack}%として計算します。値を小さくすると最近の点数を強く反映し、100%で単純平均になります。経過日数ではなく歌った順で重みを付けます。` +
-    scope
-  );
+  return `最新100% → 1回前${p.previousWeight}% → 2回前${twoBack}%\n小さいほど最近の点数を重視。`;
 }
 
-export function compareHistory(a, b, order = "newest") {
+export function compareHistory(a, b) {
   if (!a.sungDate || !b.sungDate)
     return (
       Number(!a.sungDate) - Number(!b.sungDate) ||
       (a.id || "").localeCompare(b.id || "")
     );
-  const chronological =
-    a.sungDate.localeCompare(b.sungDate) ||
-    (a.sameDayOrder || 0) - (b.sameDayOrder || 0) ||
-    (a.id || "").localeCompare(b.id || "");
-  return order === "oldest" ? chronological : -chronological;
+  return (
+    b.sungDate.localeCompare(a.sungDate) ||
+    (b.sameDayOrder || 0) - (a.sameDayOrder || 0) ||
+    (b.id || "").localeCompare(a.id || "")
+  );
 }
 
 export function entryCategory(values, record, song) {

@@ -59,16 +59,6 @@ h3 {
   line-height: 1.5;
   margin: 0.9rem 0 0.3rem;
 }
-.preference-example {
-  padding: 0.65rem;
-  border-radius: 0.55rem;
-  background: var(--tint);
-  font-size: 0.85rem;
-  font-variant-numeric: tabular-nums;
-}
-.preference-example:empty {
-  display: none;
-}
 .category-options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -426,43 +416,6 @@ details.fold > button {
 .filter-fields select {
   margin: 0;
   font-size: 0.85rem;
-}
-.help {
-  display: inline;
-  font-weight: 400;
-  letter-spacing: normal;
-}
-.help-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  vertical-align: middle;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--sub);
-  font-size: 0.75rem;
-  line-height: 1;
-}
-.help-button::first-letter {
-  border: 1px solid var(--sub);
-}
-.help-panel {
-  position: absolute;
-  z-index: 5;
-  top: 100%;
-  right: 0;
-  width: min(22rem, 100%);
-  padding: 0.8rem;
-  background: var(--panel);
-  box-shadow: 0 4px 20px #20314826;
-  border: 1px solid var(--line);
-  border-radius: 0.6rem;
-  font-size: 0.85rem;
-  line-height: 1.5;
-  color: var(--sub);
 }
 .song-suggestions {
   position: relative;
@@ -1186,4 +1139,46 @@ nav button svg {
 }
 nav button[aria-current] svg {
   stroke-width: 2.2;
+}
+
+/* Settings show only compact, closed rows until opened. */
+details.settings-group {
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--panel);
+  padding: 0.3rem 0.85rem;
+  margin: 0.65rem 0;
+}
+details.settings-group > summary {
+  font-size: 0.95rem;
+  padding-block: 0.65rem;
+}
+details.settings-group[open] {
+  padding-bottom: 0.85rem;
+}
+.setting-value {
+  float: right;
+  margin-left: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 400;
+  max-width: 65%;
+  text-align: right;
+}
+.average-explanation {
+  white-space: pre-line;
+}
+.song-average {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.25rem 0.5rem;
+}
+.song-average h2 {
+  grid-column: 1 / -1;
+  margin-bottom: 0.2rem;
+}
+.average-note {
+  font-size: 0.72rem;
+  text-align: right;
+  line-height: 1.35;
 }

@@ -1,4 +1,4 @@
-import { el, button, section } from "./ui.js";
+import { el, button } from "./ui.js";
 import { storageInfo, requestRetention } from "./storage.js";
 const mib = (bytes) => (bytes / 1024 / 1024).toFixed(1) + " MiB";
 
@@ -13,14 +13,16 @@ export function mountStorageControls(parent, updates) {
     if (closed) return;
     usage.textContent =
       info.usage === null
-        ? "この環境では保存容量を取得できません。"
-        : "このサイトの使用量（概算）：" +
+        ? "容量を確認できません。"
+        : "使用量：" +
           mib(info.usage) +
-          (info.quota === null ? "" : " ／ 利用できる上限：" + mib(info.quota));
+          (info.quota === null ? "" : " ／ 上限：" + mib(info.quota));
     retention.textContent =
       info.persisted === true
-        ? "端末からデータ保持を許可されています。バックアップも続けてください。"
-        : "端末の判断で記録が消える場合があります。手動バックアップを保存してください。";
+        ? "データ保持：許可済み"
+        : info.persisted === false
+          ? "データ保持：未許可"
+          : "";
     hold.hidden = !info.canRequest || info.persisted === true;
   };
   const hold = button(
@@ -29,10 +31,10 @@ export function mountStorageControls(parent, updates) {
       const result = await requestRetention();
       if (closed) return;
       status.textContent = result.granted
-        ? "保持の依頼が許可されました。保存の保証ではないため、バックアップも続けてください。"
+        ? "保持が許可されました。バックアップも保存してください。"
         : result.supported
-          ? "保持は許可されませんでした。通常の保存と手動バックアップは引き続き使えます。"
-          : "この環境では保持を依頼できません。手動バックアップをご利用ください。";
+          ? "保持は許可されませんでした。"
+          : "この環境では保持を依頼できません。";
       await updateInfo();
     },
     "",
@@ -52,20 +54,15 @@ export function mountStorageControls(parent, updates) {
       status.textContent = error.message;
     },
   );
-  const box = section(
-    el("h2", "端末の保存容量"),
+  const box = el("div");
+  box.append(
     usage,
     retention,
-    el(
-      "p",
-      "「一時ファイルを整理」は、更新前の古いアプリファイルが残っているときに使います。使用中のファイルと歌唱記録は残り、整理できる古いファイルがなければ何も変わりません。",
-    ),
+    el("p", "更新前の古いファイルだけを削除します。"),
     clean,
-    el(
-      "p",
-      "「記録を消えにくくする」は、端末へ保存領域の保持を依頼します。対応する環境でだけ表示され、許可やデータの保持を保証するものではありません。大切な記録は「記録をファイルに保存」からバックアップしてください。",
-      { className: "muted" },
-    ),
+    el("p", "端末へ保持を依頼します。バックアップも保存してください。", {
+      className: "muted",
+    }),
     hold,
     button("使用容量を確認", updateInfo),
     status,

@@ -31,33 +31,6 @@ export function fold(title) {
   node.append(el("summary", title));
   return node;
 }
-export function help(text, label) {
-  const node = el("span", null, { className: "help" });
-  const toggle = el("button", "?", {
-    type: "button",
-    className: "help-button",
-  });
-  const panel = el("span", text, { hidden: true, className: "help-panel" });
-  toggle.setAttribute("aria-label", label + "の説明");
-  toggle.setAttribute("aria-expanded", "false");
-  const close = () => {
-    panel.hidden = true;
-    toggle.setAttribute("aria-expanded", "false");
-  };
-  toggle.onclick = () => {
-    panel.hidden = !panel.hidden;
-    toggle.setAttribute("aria-expanded", String(!panel.hidden));
-  };
-  node.onkeydown = (event) => {
-    if (event.key === "Escape") {
-      close();
-      toggle.focus();
-    }
-  };
-  node.append(toggle, panel);
-  return node;
-}
-
 export function scoreNode(value, className = "") {
   const node = el("span", null, { className: "score " + className });
   if (value === null) node.textContent = "—";

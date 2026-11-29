@@ -15,7 +15,6 @@ import {
   el,
   button as actionButton,
   section,
-  help,
   fold,
   scoreNode,
   compareSongRows,
@@ -45,9 +44,8 @@ import {
 import { mergeRecords, attemptAppend } from "./record-import.js";
 import { APP_VERSION, APP_BUILD } from "./version.js";
 import {
-  preferences,
   averageLabel,
-  averageDescription,
+  averageNote,
   compareHistory,
   entryCategory,
 } from "./preferences.js";
@@ -278,14 +276,6 @@ function songs({ restore = false, focusId = null } = {}) {
   tab = "songs";
   renderNav();
   heading("曲一覧", { scroll: !restore && !focusId });
-  root
-    .querySelector("h1")
-    .append(
-      help(
-        `${averageLabel(state.settings)}。${averageDescription(state.settings)} 設定で計算方法を変更できます。`,
-        "一覧の点数",
-      ),
-    );
   const search = el("input", null, {
     type: "search",
     placeholder: "曲・アーティストを検索",
@@ -472,24 +462,19 @@ function details(id) {
   root.append(el("p", song.artist, { className: "song-artist" }));
   const records = state.performances
     .filter((p) => p.songId === id)
-    .sort((a, b) =>
-      compareHistory(a, b, preferences(state.settings).historyOrder),
-    );
+    .sort(compareHistory);
   const averageBox = section(
     el("h2", averageLabel(state.settings)),
     scoreNode(average(records, state.settings)),
   );
+  averageBox.className = "song-average";
+  const note = averageNote(state.settings);
+  if (note) averageBox.append(el("small", note, { className: "average-note" }));
   root.append(averageBox);
   root.append(scoreTrend(records));
   const title = el("h2", `歌唱記録 ${records.length}回`, {
     className: "history-heading",
   });
-  title.append(
-    help(
-      "同じ日に複数歌ったときは、「曲の設定」から歌った順番を変更できます。",
-      "歌唱記録",
-    ),
-  );
   root.append(title);
   const history = el("div", null, { className: "history-list" });
   for (const p of records) {
@@ -611,14 +596,7 @@ function review() {
 }
 function importView() {
   edit(null, { kind: "import" });
-  const options = section(el("h2", "写真から記録（試験中）"));
-  options.append(
-    el(
-      "p",
-      "読み取り後に写真と見比べて修正してください。写真は保存しません。",
-      { className: "muted" },
-    ),
-  );
+  const options = section(el("h2", "写真からの記録（β版）"));
   const guided = button("枠に合わせて撮影", async () => {
     if (await leave()) cameraGuideView();
   });
@@ -659,10 +637,7 @@ function importView() {
 
 function cameraGuideView() {
   release();
-  heading("ガイド付きで撮影");
-  root.append(
-    el("p", "写真は保存・送信せず、読み取り後の比較にだけ使います。"),
-  );
+  heading("ガイド付き撮影");
   cameraSession = new AbortController();
   mountCameraGuide(root, {
     signal: cameraSession.signal,
@@ -682,7 +657,7 @@ async function runOCR(file, source) {
   controller = new AbortController();
   const signal = controller.signal;
   let decoded = false;
-  heading("写真を読み取っています");
+  heading("写真の読み取り");
   const status = el("p", "画像を準備中");
   const counter = el("p", "0秒");
   root.append(
@@ -741,7 +716,7 @@ async function runOCR(file, source) {
       say("画像を開けませんでした。JPEGなど別の形式で選び直してください。");
       render();
     } else if (resultDraft) {
-      heading("保存できませんでした");
+      heading("記録の保存エラー");
       root.append(
         el("p", e.message),
         button("保存を再試行", async () => {
@@ -755,7 +730,7 @@ async function runOCR(file, source) {
       );
       dirty = true;
     } else {
-      heading("読み取りを完了できませんでした");
+      heading("写真の読み取りエラー");
       root.append(
         el(
           "p",
@@ -782,7 +757,7 @@ function showPhoto() {
   }
 }
 function resultView(p, elapsed, timedOut, unsupported = false, layout = "") {
-  heading("保存しました");
+  heading("保存完了");
   const card = section(
     el("h2", p.titleCandidate || "曲名なし"),
     el("p", p.artistCandidate || "アーティストなし", { className: "muted" }),
@@ -931,7 +906,7 @@ function resultView(p, elapsed, timedOut, unsupported = false, layout = "") {
 function edit(id, origin = null, suggestedSong = null) {
   editOrigin = origin || editOrigin || { kind: tab };
   const p = state.performances.find((p) => p.id === id);
-  heading(p ? "記録を編集" : "記録を追加");
+  heading(p ? "記録の編集" : "記録の追加");
   if (suggestedSong) {
     dirty = true;
     root.append(
@@ -1060,7 +1035,7 @@ function edit(id, origin = null, suggestedSong = null) {
     form.append(l);
   }
   if (p?.reviewReasons.includes("duplicate")) {
-    form.append(el("h2", "既存の記録を確認"));
+    form.append(el("h2", "既存の記録の確認"));
     state.performances
       .filter(
         (q) =>
@@ -1190,7 +1165,7 @@ function orderView(songId, date, after = () => details(songId)) {
     .sort((a, b) => (a.sameDayOrder ?? Infinity) - (b.sameDayOrder ?? Infinity))
     .map((p) => p.id);
   const draw = (focusedId = null, direction = null) => {
-    heading("同日の順番を確認", { scroll: focusedId === null });
+    heading("同日の歌唱順", { scroll: focusedId === null });
     root.append(el("p", `${date}：古い順に上から並べてください。`));
     ids.forEach((id, i) => {
       const p = state.performances.find((p) => p.id === id);
@@ -1234,7 +1209,7 @@ function orderView(songId, date, after = () => details(songId)) {
   };
   draw();
 }
-function settingsView() {
+function settingsView({ backupOpen = false } = {}) {
   heading("設定");
   mountPreferences(root, state.settings, {
     onSave: settings,
@@ -1253,10 +1228,9 @@ function settingsView() {
         "text-button",
       ),
     );
-  const data = section(el("h2", "記録の持ち運び"));
-  data
-    .querySelector("h2")
-    .append(help("記録は端末間で自動同期されません。", "記録の持ち運び"));
+  const data = fold("記録の保存・復元");
+  data.className = "fold settings-group";
+  data.open = backupOpen;
   data.append(
     button(
       "記録をファイルに保存",
@@ -1267,7 +1241,7 @@ function settingsView() {
   appendBackupDownload(data);
   if (lastExport)
     data.append(
-      el("p", "ダウンロードしたファイルの保存先を確認してください。", {
+      el("p", "保存先を確認してください。", {
         className: "muted",
       }),
       button("保存できた", () =>
@@ -1277,7 +1251,7 @@ function settingsView() {
             lastUserConfirmedBackupRevision: lastExport.revision,
           });
           lastExport = null;
-          settingsView();
+          settingsView({ backupOpen: true });
         }),
       ),
     );
@@ -1292,9 +1266,9 @@ function settingsView() {
         { className: "muted" },
       ),
     );
-  const add = fold("ファイルの記録を追加");
+  const add = fold("記録ファイルの追加");
   add.append(
-    el("p", "今の記録を残して、過去データや別の端末の記録を追加します。", {
+    el("p", "今の記録を残して追加します。", {
       className: "muted",
     }),
   );
@@ -1325,13 +1299,9 @@ function settingsView() {
     appendFile,
     appendError,
   );
-  const replace = fold("保存したファイルで置き換える");
+  const replace = fold("保存ファイルからの復元");
   replace.append(
-    el(
-      "p",
-      "現在の記録を全て置き換えます。端末の買い替えや、保存した状態に戻すときに使います。",
-      { className: "muted" },
-    ),
+    el("p", "今の記録をすべて置き換えます。", { className: "muted" }),
   );
   const file = el("input", null, {
     type: "file",
@@ -1366,16 +1336,14 @@ function settingsView() {
     updates,
     () => !dirty && !busy && !saving,
   );
-  const advanced = fold("保存容量と記録の保護");
+  const advanced = fold("保存容量の確認・整理");
+  advanced.className = "fold settings-group";
   const disposeStorage = mountStorageControls(advanced, updates);
   root.append(advanced);
-  const install = fold("ホーム画面に追加するには");
+  const install = fold("ホーム画面への追加");
+  install.className = "fold settings-group";
   install.append(
-    el(
-      "p",
-      "iPhoneではSafariの共有メニューから「ホーム画面に追加」を選べます。別の開き方では記録が共有されない場合があるため、先にファイルへ保存してください。",
-      { className: "muted" },
-    ),
+    el("p", "Safariの共有 → ホーム画面に追加", { className: "muted" }),
   );
   root.append(install);
   root.append(el("p", `バージョン ${APP_VERSION}`, { className: "version" }));
@@ -1395,7 +1363,7 @@ function appendBackupDownload(parent) {
       }),
     );
 }
-async function exportData(after = settingsView) {
+async function exportData(after = () => settingsView({ backupOpen: true })) {
   const snapshot = backup(state),
     revision = state.dataRevision;
   const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
@@ -1410,9 +1378,7 @@ async function exportData(after = settingsView) {
     lastExportAttemptAt: new Date().toISOString(),
     lastExportAttemptRevision: revision,
   });
-  say(
-    "バックアップを用意しました。「ファイルをダウンロード」を押して端末に保存してください。",
-  );
+  say("バックアップを用意しました。");
   after();
 }
 async function restore(file, mode = "replace") {
@@ -1429,7 +1395,7 @@ async function showAppendReview(payload, current = null, message = "") {
   if (restorePayload !== payload) return;
   state = latest;
   const merged = mergeRecords(state, payload.data);
-  heading("追加する記録を確認");
+  heading("追加内容の確認");
   dirty = true;
   root.append(
     el("p", "ファイル：" + payload.name),
@@ -1524,7 +1490,7 @@ async function showRestoreReview(payload, current = null, message = "") {
   const latest = current || (await read());
   if (restorePayload !== payload) return;
   state = latest;
-  heading("復元内容を確認");
+  heading("復元内容の確認");
   dirty = true;
   const summary = (data) =>
     data.songs.length +
@@ -1648,11 +1614,10 @@ const reloadGuard = createReloadGuard(
 
 try {
   await refresh();
-  tab = preferences(state.settings).startTab;
   render();
   prepare();
 } catch (e) {
-  heading("記録を開けませんでした");
+  heading("記録の読み込みエラー");
   root.append(
     el(
       "p",

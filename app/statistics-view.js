@@ -1,6 +1,6 @@
 import { histogram } from "./histogram.js";
 import { pieChart } from "./pie-chart.js";
-import { el, button, section, fold, help, scoreNode } from "./ui.js";
+import { el, button, section, fold, scoreNode } from "./ui.js";
 import { statistics } from "./statistics.js";
 import { selectableCategoryFilters, categoryLabel } from "./categories.js";
 
@@ -10,14 +10,6 @@ export function mountStatistics(
   data,
   { onSong, onReview, onAdd, preferences = {} },
 ) {
-  parent
-    .querySelector("h1")
-    .append(
-      help(
-        "平均は歌唱1回ずつの単純平均です。ランキングには同じ曲の複数回の歌唱も入ります。",
-        "データの計算方法",
-      ),
-    );
   const category = el("select", null, { id: "data-category" });
   for (const [value, label] of selectableCategoryFilters(
     data.settings,
