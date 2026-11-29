@@ -118,6 +118,7 @@ function fitQuadrilateral(points) {
 export function detectScreen(
   { data, width, height, channels = 4 },
   mode = "color",
+  smooth = false,
 ) {
   const step = Math.max(1, Math.floor(width / 900)),
     w = Math.ceil(width / step),
@@ -130,9 +131,22 @@ export function detectScreen(
         (Math.min(height - 1, y * step) * width +
           Math.min(width - 1, x * step)) *
         channels;
-      const r = data[i],
+      let r = data[i],
         g = data[i + 1],
         b = data[i + 2];
+      if (smooth && x > 0 && x < w - 1 && y > 0 && y < h - 1) {
+        const radius = Math.min(step, width - 1 - x * step);
+        const row = Math.min(step, height - 1 - y * step) * width;
+        for (const offset of [-radius, radius, -row, row]) {
+          const j = i + offset * channels;
+          r += data[j];
+          g += data[j + 1];
+          b += data[j + 2];
+        }
+        r /= 5;
+        g /= 5;
+        b /= 5;
+      }
       const max = Math.max(r, g, b),
         min = Math.min(r, g, b);
       mask[y * w + x] = (
@@ -209,6 +223,71 @@ export function detectScreen(
   if (tr[0] - tl[0] < width * 0.25 || bl[1] - tl[1] < height * 0.2) return null;
   return corners;
 }
+// A chromatic outline can follow a graphic within the TV rather than the
+// display perimeter. Require agreement between masks and visible side evidence.
+export function corroborateScreen(image, color, blue) {
+  if (!color || !blue) return null;
+  const { width, height, data, channels = 4 } = image;
+  const sides = color.map((p, i) => length(p, color[(i + 1) % 4]));
+  const narrow = Math.min(...sides),
+    wide = Math.max(...sides);
+  if (
+    narrow < 24 ||
+    wide > narrow * 3 ||
+    color.some(
+      (p, i) =>
+        length(p, blue[i]) > narrow * 0.12 ||
+        cross(p, color[(i + 1) % 4], color[(i + 2) % 4]) <= 0,
+    )
+  )
+    return null;
+  function chroma(x, y) {
+    x = Math.round(x);
+    y = Math.round(y);
+    if (x < 0 || x >= width || y < 0 || y >= height) return 0;
+    const i = (y * width + x) * channels;
+    const r = data[i],
+      g = data[i + 1],
+      b = data[i + 2];
+    return Math.max(r, g, b) - Math.min(r, g, b);
+  }
+  const reach = Math.max(3, narrow * 0.065);
+  const supported = color.filter(([x, y], i) => {
+    const [endX, endY] = color[(i + 1) % 4];
+    const dx = endX - x,
+      dy = endY - y;
+    const nx = -dy / sides[i],
+      ny = dx / sides[i];
+    // A real side has sustained contrast at one offset, not scattered hits.
+    for (const offset of [-reach, -reach / 2, 0, reach / 2, reach]) {
+      let hits = 0;
+      for (let sample = 1; sample <= 18; sample++) {
+        const t = 0.15 + (0.7 * sample) / 19;
+        const px = x + dx * t + nx * offset,
+          py = y + dy * t + ny * offset;
+        if (
+          chroma(px + (nx * reach) / 2, py + (ny * reach) / 2) -
+            chroma(px - (nx * reach) / 2, py - (ny * reach) / 2) >=
+          18
+        )
+          hits++;
+      }
+      if (hits >= 9) return true;
+    }
+    return false;
+  });
+  return supported.length >= 3 ? color : null;
+}
+
+export function recoverScreen(image, color, blue) {
+  if (color) return corroborateScreen(image, color, blue);
+  return corroborateScreen(
+    image,
+    detectScreen(image, "color", true),
+    detectScreen(image, "blue", true),
+  );
+}
+
 function solve(a, b) {
   const n = b.length;
   for (let i = 0; i < n; i++) {

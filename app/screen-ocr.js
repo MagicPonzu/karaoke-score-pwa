@@ -37,6 +37,7 @@ import {
   normalizeScore,
   colorRegion,
   detectScreen,
+  recoverScreen,
   rectify,
 } from "./vision.js";
 import { textRegion } from "./region-text.js";
@@ -609,10 +610,23 @@ async function readSinglePhoto(
   check = () => {},
 ) {
   const frame = detectScreen(image);
+  const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const smallScreen = (quad) =>
+    Math.max(distance(quad[0], quad[1]), distance(quad[3], quad[2])) <
+    image.width * 0.42;
+  let blue;
+  let correction = frame?.fitted ? frame : null;
+  if (!correction && (check.remainingMs?.() ?? Infinity) >= 4000) {
+    if (frame) blue = detectScreen(image, "blue");
+    const recovered = recoverScreen(image, frame, blue);
+    // On the fallback path, only prioritize rectification when the normal
+    // preview has little screen detail. Larger screens can use the raw layout.
+    if (recovered && smallScreen(recovered)) correction = recovered;
+  }
   const needsCorrection =
-    frame?.fitted &&
+    correction &&
     (() => {
-      const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+      const frame = correction;
       const top = distance(frame[0], frame[1]),
         bottom = distance(frame[3], frame[2]),
         left = distance(frame[0], frame[3]),
@@ -625,11 +639,11 @@ async function readSinglePhoto(
         ) > 0.12 ||
         ratio(top, bottom) > 1.18 ||
         ratio(left, right) > 1.18 ||
-        Math.max(top, bottom) < image.width * 0.42
+        smallScreen(frame)
       );
     })();
   // Avoid an extra resampling when the screen is already large and nearly frontal.
-  const upperFrame = needsCorrection ? rectify(image, frame) : image;
+  const upperFrame = needsCorrection ? rectify(image, correction) : image;
   const upperFirst = await readUpperScreen(
     worker,
     upperFrame,
@@ -639,7 +653,7 @@ async function readSinglePhoto(
   );
   check();
   if (upperFirst) return { ...upperFirst, path: "geometry-upper" };
-  const blue = detectScreen(image, "blue");
+  if (blue === undefined) blue = detectScreen(image, "blue");
   let legacy;
   if (blue) {
     legacy = await readLegacyScreen(
