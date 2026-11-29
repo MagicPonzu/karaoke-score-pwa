@@ -1,5 +1,5 @@
 // Service-worker lifecycle is independent of records, forms, and OCR recognition.
-// This module never clears IndexedDB or activates a new worker automatically.
+// This module never clears IndexedDB. Auto-activation is guarded by auto-updates.js.
 export function withTimeout(operation, milliseconds, message) {
   let timer;
   return Promise.race([
@@ -70,7 +70,7 @@ export function createUpdates({
       if (worker.state === "installed") {
         installedWorker = worker;
         status = serviceWorker.controller
-          ? "新しいバージョンの準備ができました。「最新版を使う」を押してください。"
+          ? "新しいバージョンの準備ができました。操作が終わると自動更新します。"
           : "アプリの準備ができました。";
       } else if (worker.state === "activated") {
         if (installedWorker === worker) installedWorker = null;
@@ -264,7 +264,7 @@ export function createUpdates({
         : "読み取り用ファイルの確認が必要です。設定から再試行してください。";
       if (value.waiting)
         status =
-          "新しいバージョンの準備ができました。「最新版を使う」を押してください。";
+          "新しいバージョンの準備ができました。操作が終わると自動更新します。";
     } catch (error) {
       preparation = updateMessage(
         error,
@@ -293,7 +293,7 @@ export function createUpdates({
       watchWorker(value.installing);
       watchWorker(value.waiting);
       status = value.waiting
-        ? "新しいバージョンの準備ができました。「最新版を使う」を押してください。"
+        ? "新しいバージョンの準備ができました。操作が終わると自動更新します。"
         : value.installing
           ? "新しいバージョンを準備しています。完了すると適用できます。"
           : "更新の確認が終わりました。現在適用できる更新はありません。";
@@ -319,7 +319,7 @@ export function createUpdates({
       throw Error(
         "適用できる更新はありません。「新しいバージョンを確認」をお試しください。",
       );
-    status = "最新版を使うしています…";
+    status = "アプリを更新しています…";
     notify();
     worker.postMessage("ACTIVATE");
   }

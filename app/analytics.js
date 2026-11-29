@@ -28,7 +28,6 @@ export function createAnalytics({ measurementId, window, document }) {
           "https://www.googletagmanager.com/gtag/js?id=" + measurementId;
         document.head.append(script);
         send = gtag;
-        gtag("event", "page_view");
         gtag("event", "app_open");
       } catch {
         send = null;

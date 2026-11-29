@@ -1,3 +1,4 @@
+import { startAutoUpdates } from "./auto-updates.js";
 import { createAnalytics } from "./analytics.js";
 import { MEASUREMENT_ID } from "./analytics-config.js";
 import { scoreTrend } from "./score-trend.js";
@@ -1403,7 +1404,7 @@ function settingsView({ backupOpen = false } = {}) {
       [
         "初回は本体と読み取り用ファイルの取得に約34 MiBの通信が必要です。必要なファイルが端末にそろえばオフラインでも使えます。ファイルが削除された場合の再取得や更新には通信が必要で、契約回線によって通信料金がかかります。",
         "アプリのファイルは端末に一時保存（キャッシュ）されます。これは歌唱記録のデータベースとは別です。「一時ファイルを整理」は更新前の古いアプリファイルを対象にし、歌唱記録は削除しません。",
-        "更新は入力や読み取りを終えてから「アプリの更新」で行ってください。配信サービスの停止やOS・ブラウザーの変更などで、取得・更新・一部の機能が使えなくなる場合があります。端末に準備済みのファイルが残っている間はオフラインで利用できますが、将来の動作を保証するものではありません。",
+        "新しい版は自動で取得し、入力・読み取り・保存が終わると自動更新します。「アプリの更新」から手動でも確認できます。配信サービスの停止やOS・ブラウザーの変更などで、取得・更新・一部の機能が使えなくなる場合があります。端末に準備済みのファイルが残っている間はオフラインで利用できますが、将来の動作を保証するものではありません。",
       ],
     ],
   ]) {
@@ -1678,6 +1679,13 @@ const reloadGuard = createReloadGuard(
   () => location.reload(),
 );
 
+startAutoUpdates({
+  updates,
+  canApply: () => !busy && !dirty && !saving,
+  onIdle: () => reloadGuard.check(),
+  window,
+  document,
+});
 analytics.start();
 try {
   await refresh();
