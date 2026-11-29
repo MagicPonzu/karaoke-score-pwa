@@ -1,6 +1,6 @@
 export const categoryOptions = [
   ["", "未分類"],
-  ["jpop", "J-pop"],
+  ["jpop", "J-POP"],
   ["vocaloid", "ボカロ"],
   ["anime", "アニソン"],
   ["western", "洋楽"],
