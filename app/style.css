@@ -445,10 +445,6 @@ details.fold > button {
   font-size: 0.9rem;
   display: block;
 }
-.song-suggestions small {
-  display: block;
-  font-weight: 400;
-}
 .song-suggestions [aria-selected="true"] {
   background: var(--tint);
   box-shadow: inset 3px 0 var(--blue);

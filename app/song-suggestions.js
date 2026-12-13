@@ -5,31 +5,19 @@ const normalize = (value) =>
     .toLocaleLowerCase("ja")
     .replace(/[ァ-ヶ]/gu, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
     .replace(/\s+/gu, "");
-export function suggestedSongs(songs, query, limit = 8, field = "title") {
+export function suggestedNames(songs, query, field = "title", limit = 8) {
   const term = normalize(query);
   if (!term) return [];
-  return songs
-    .filter((song) => normalize(song[field]).includes(term))
+  return [...new Set(songs.map((song) => song[field]))]
+    .map((name) => ({ name, key: normalize(name) }))
+    .filter(({ key }) => key.includes(term))
     .sort(
       (a, b) =>
-        Number(!normalize(a[field]).startsWith(term)) -
-          Number(!normalize(b[field]).startsWith(term)) ||
-        a.title.localeCompare(b.title, "ja") ||
-        a.artist.localeCompare(b.artist, "ja"),
+        Number(!a.key.startsWith(term)) - Number(!b.key.startsWith(term)) ||
+        a.name.localeCompare(b.name, "ja"),
     )
-    .slice(0, limit);
-}
-export function exactSongArtists(songs, title) {
-  const query = normalize(title);
-  return query
-    ? [
-        ...new Set(
-          songs
-            .filter((song) => normalize(song.title) === query)
-            .map((song) => song.artist),
-        ),
-      ]
-    : [];
+    .slice(0, limit)
+    .map(({ name }) => name);
 }
 export function knownSongTitle(songs, title, artist) {
   const matches = songs.filter(
@@ -39,29 +27,20 @@ export function knownSongTitle(songs, title, artist) {
   return matches.length === 1 ? matches[0].title : title;
 }
 export function mountSongSuggestions({ title, artist, songs, onChange }) {
-  let automaticArtist = songs.some(
-    (song) =>
-      normalize(song.title) === normalize(title.value) &&
-      song.artist === artist.value,
-  )
-    ? artist.value
-    : null;
   const controls = [];
-  const select = (song, control) => {
-    title.value = song.title;
-    artist.value = song.artist;
-    automaticArtist = song.artist;
+  const select = (name, control) => {
+    control.input.value = name;
     controls.forEach((item) => item.close());
     // Restore the input after touch-induced blur without reopening its suggestions.
     control.suppressFocus = true;
     control.input.focus({ preventScroll: true });
     control.suppressFocus = false;
-    control.status.textContent = "曲名とアーティストを入力しました。";
+    control.status.textContent = control.label + "を入力しました。";
     onChange();
   };
-  for (const [field, input] of [
-    ["title", title],
-    ["artist", artist],
+  for (const [field, input, label] of [
+    ["title", title, "曲名"],
+    ["artist", artist, "アーティスト"],
   ]) {
     const box = el("div", null, { className: "song-suggestions" });
     const list = el("div", null, {
@@ -69,7 +48,7 @@ export function mountSongSuggestions({ title, artist, songs, onChange }) {
       hidden: true,
     });
     list.setAttribute("role", "listbox");
-    list.setAttribute("aria-label", "登録済みの曲");
+    list.setAttribute("aria-label", label + "の候補");
     const status = el("span", "", {
       id: `${input.id}-suggestion-status`,
       className: "sr-only",
@@ -96,6 +75,7 @@ export function mountSongSuggestions({ title, artist, songs, onChange }) {
       pointer = null;
     const control = {
       input,
+      label,
       status,
       suppressFocus: false,
       close: () => {
@@ -111,17 +91,17 @@ export function mountSongSuggestions({ title, artist, songs, onChange }) {
       controls
         .filter((item) => item !== control)
         .forEach((item) => item.close());
-      options = suggestedSongs(songs, input.value, 8, field);
+      options = suggestedNames(songs, input.value, field);
       active = -1;
       input.removeAttribute("aria-activedescendant");
       list.replaceChildren();
-      options.forEach((song, i) => {
+      options.forEach((name, i) => {
         const option = el("button", null, {
           type: "button",
           id: `${input.id}-option-${i}`,
           tabIndex: -1,
         });
-        option.append(el("strong", song.title), el("small", song.artist));
+        option.append(el("strong", name));
         option.setAttribute("role", "option");
         option.setAttribute("aria-selected", "false");
         // Keep options alive through blur → pointerup → click on touch screens.
@@ -158,11 +138,11 @@ export function mountSongSuggestions({ title, artist, songs, onChange }) {
               10;
           handled = true;
           pointer = null;
-          if (!moved) select(song, control);
+          if (!moved) select(name, control);
           else control.close();
         };
         option.onclick = () => {
-          if (!handled) select(song, control);
+          if (!handled) select(name, control);
           handled = false;
         };
         list.append(option);
@@ -172,24 +152,6 @@ export function mountSongSuggestions({ title, artist, songs, onChange }) {
     };
     const changed = () => {
       status.textContent = "";
-      if (field === "title") {
-        const artists = exactSongArtists(songs, title.value);
-        if (
-          artists.length === 1 &&
-          (!artist.value.trim() || artist.value === automaticArtist)
-        ) {
-          artist.value = artists[0];
-          automaticArtist = artists[0];
-          status.textContent = "アーティストを入力しました。";
-        } else {
-          if (automaticArtist !== null && artist.value === automaticArtist)
-            artist.value = "";
-          automaticArtist = null;
-          if (artists.length > 1)
-            status.textContent =
-              "同じ曲名に複数のアーティストがあります。候補から選んでください。";
-        }
-      } else automaticArtist = null;
       draw();
     };
     input.addEventListener("input", (event) => {
