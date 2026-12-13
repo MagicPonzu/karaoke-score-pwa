@@ -812,24 +812,28 @@ export async function readPhoto(
   check = () => {},
   options = {},
 ) {
-  const primary = await readSinglePhoto(worker, image, encode, progress, check);
+  const { detailImage } = options;
+  // Read the screen crop first only for portrait photos. A full landscape
+  // preview is already useful and keeps its existing order of passes.
+  const cropFirst = detailImage && image.height > image.width;
+  const first = cropFirst ? detailImage : image;
+  const second = cropFirst ? image : detailImage;
+  const primary = await readSinglePhoto(worker, first, encode, progress, check);
   options.onCandidate?.(primary);
   check();
   if (
-    !options.detailImage ||
+    !second ||
     (check.remainingMs?.() ?? Infinity) < 2500 ||
     (primary.layout &&
       ["title", "artist", "date", "score"].every((k) => primary[k]))
   )
     return primary;
-  progress("元の解像度で読み取りを補っています");
-  const detail = await readSinglePhoto(
-    worker,
-    options.detailImage,
-    encode,
-    progress,
-    check,
+  progress(
+    cropFirst
+      ? "写真全体から読み取りを補っています"
+      : "元の解像度で読み取りを補っています",
   );
+  const detail = await readSinglePhoto(worker, second, encode, progress, check);
   const result = combinePhotoReads(primary, detail);
   options.onCandidate?.(result);
   return result;

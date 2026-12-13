@@ -248,13 +248,12 @@ function openSong(id, origin = "songs") {
   }
   details(id);
 }
-async function changeListPreference(values, focusId) {
+async function changeListPreference(values) {
   try {
     await settings(values);
   } catch (error) {
     say(error.message);
   }
-  if (tab === "songs") songs({ focusId });
 }
 function showEditOrigin() {
   const origin = editOrigin;
@@ -280,10 +279,10 @@ document
     (b) =>
       (b.onclick = () => navigate(b.dataset.tab).catch((e) => say(e.message))),
   );
-function songs({ restore = false, focusId = null } = {}) {
+function songs({ restore = false } = {}) {
   tab = "songs";
   renderNav();
-  heading("曲一覧", { scroll: !restore && !focusId });
+  heading("曲一覧", { scroll: !restore });
   const search = el("input", null, {
     type: "search",
     placeholder: "曲・アーティストを検索",
@@ -301,10 +300,11 @@ function songs({ restore = false, focusId = null } = {}) {
   categorySelect.value = categoryFilter;
   categorySelect.onchange = () => {
     categoryFilter = categorySelect.value;
-    changeListPreference({ categoryFilter }, "category-filter");
+    paint();
+    changeListPreference({ categoryFilter });
   };
   const controls = fold("並び替え・絞り込み");
-  controls.open = Boolean(focusId) || !!filter || listOptionsOpen;
+  controls.open = !!filter || listOptionsOpen;
   controls.ontoggle = () => {
     listOptionsOpen = controls.open;
   };
@@ -320,7 +320,8 @@ function songs({ restore = false, focusId = null } = {}) {
   sortSelect.value = sort;
   sortSelect.onchange = () => {
     sort = sortSelect.value;
-    changeListPreference({ sort }, "sort");
+    paint();
+    changeListPreference({ sort });
   };
   const select = el("select", null, { id: "artist-filter" });
   select.append(el("option", "すべて", { value: "" }));
@@ -333,7 +334,8 @@ function songs({ restore = false, focusId = null } = {}) {
   select.value = filter;
   select.onchange = () => {
     filter = select.value;
-    changeListPreference({ artistFilter: filter }, "artist-filter");
+    paint();
+    changeListPreference({ artistFilter: filter });
   };
   const fields = el("div", null, { className: "filter-fields" });
   const sortLabel = el("label", "並び順", { htmlFor: "sort" }),
@@ -411,7 +413,6 @@ function songs({ restore = false, focusId = null } = {}) {
   };
   root.append(search, controls, list);
   paint();
-  if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
   if (restore)
     requestAnimationFrame(() => {
       root

@@ -102,8 +102,9 @@ export async function recognize(
       let detailImage = null;
       if (
         region &&
-        Math.max(image.naturalWidth, image.naturalHeight) >
-          OCR_CONFIG.maxImageSide
+        (pixels.height > pixels.width ||
+          Math.max(image.naturalWidth, image.naturalHeight) >
+            OCR_CONFIG.maxImageSide)
       ) {
         const left = Math.floor(region.left * image.naturalWidth),
           top = Math.floor(region.top * image.naturalHeight),

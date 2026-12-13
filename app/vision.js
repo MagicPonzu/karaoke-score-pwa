@@ -119,6 +119,7 @@ export function detectScreen(
   { data, width, height, channels = 4 },
   mode = "color",
   smooth = false,
+  { portraitCrop = false } = {},
 ) {
   const step = Math.max(1, Math.floor(width / 900)),
     w = Math.ceil(width / step),
@@ -203,10 +204,11 @@ export function detectScreen(
     if (colMax[x] >= 0)
       points.push([x * step, colMin[x] * step], [x * step, colMax[x] * step]);
   const fitted = fitQuadrilateral(points);
+  const minHeight = portraitCrop ? Math.max(24, width * 0.065) : height * 0.08;
   if (
     fitted &&
     Math.abs(fitted.corners[1][0] - fitted.corners[0][0]) > width * 0.12 &&
-    Math.abs(fitted.corners[3][1] - fitted.corners[0][1]) > height * 0.08
+    Math.abs(fitted.corners[3][1] - fitted.corners[0][1]) > minHeight
   ) {
     Object.defineProperty(fitted.corners, "fitted", { value: true });
     return fitted.corners;
@@ -522,7 +524,20 @@ export function colorRegion(image, [left, top, w, h], pad = 20) {
 
 // Locate on a small preview, then crop from the decoder's native pixels before resizing.
 export function screenCrop(image) {
-  const quad = detectScreen(image);
+  const portrait = image.height > image.width;
+  // An upright TV stays horizontal in a portrait photo. The space above and
+  // below it should not determine the minimum acceptable screen height.
+  const options = { portraitCrop: portrait };
+  let quad = detectScreen(image, "color", false, options);
+  if (portrait && !quad?.fitted) {
+    // Glare and scan lines can split a screen's color. Use the smoothed
+    // frame only when both masks and the visible edges agree.
+    quad = corroborateScreen(
+      image,
+      detectScreen(image, "color", true, options),
+      detectScreen(image, "blue", true, options),
+    );
+  }
   if (!quad?.fitted) return null;
   const xs = quad.map((p) => p[0]),
     ys = quad.map((p) => p[1]);
@@ -535,9 +550,9 @@ export function screenCrop(image) {
   const right = Math.min(1, (Math.max(...xs) + padX) / image.width),
     bottom = Math.min(1, (Math.max(...ys) + padY) / image.height);
   if (
-    Math.max(right - left, bottom - top) > 0.88 ||
+    (portrait ? bottom - top : Math.max(right - left, bottom - top)) > 0.88 ||
     right - left < 0.12 ||
-    bottom - top < 0.08
+    (!portrait && bottom - top < 0.08)
   )
     return null;
   return { left, top, width: right - left, height: bottom - top };
