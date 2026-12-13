@@ -704,19 +704,9 @@ async function runOCR(file, source) {
       values.artist = known.artist;
     }
     resultDraft = { ...values, source };
-    const saved = saveRecord(resultDraft, state);
-    await commit(saved.data);
-    analytics.recordAdded();
-    ephemeralId = saved.record.id;
-    resultDraft = null;
     busy = false;
-    resultView(
-      saved.record,
-      values.elapsedMs,
-      values.timedOut,
-      values.unsupportedLayout,
-      values.layout,
-    );
+    dirty = true;
+    edit(null, { kind: "import" }, null, resultDraft);
   } catch (e) {
     if (signal.aborted) return;
     busy = false;
@@ -724,21 +714,6 @@ async function runOCR(file, source) {
       release();
       say("画像を開けませんでした。JPEGなど別の形式で選び直してください。");
       render();
-    } else if (resultDraft) {
-      heading("記録の保存エラー");
-      root.append(
-        el("p", e.message),
-        button("保存を再試行", async () => {
-          await refresh();
-          const saved = saveRecord(resultDraft, state);
-          await commit(saved.data);
-          analytics.recordAdded();
-          ephemeralId = saved.record.id;
-          resultDraft = null;
-          resultView(saved.record);
-        }),
-      );
-      dirty = true;
     } else {
       heading("写真の読み取りエラー");
       root.append(
@@ -913,10 +888,12 @@ function resultView(p, elapsed, timedOut, unsupported = false, layout = "") {
   root.append(actions);
 }
 
-function edit(id, origin = null, suggestedSong = null) {
+function edit(id, origin = null, suggestedSong = null, draft = null) {
   editOrigin = origin || editOrigin || { kind: tab };
-  const p = state.performances.find((p) => p.id === id);
-  heading(p ? "記録の編集" : "記録の追加");
+  const p = draft
+    ? saveRecord(draft, state).record
+    : state.performances.find((p) => p.id === id);
+  heading(draft ? "読み取り内容の確認" : p ? "記録の編集" : "記録の追加");
   if (suggestedSong) {
     dirty = true;
     root.append(
@@ -926,8 +903,7 @@ function edit(id, origin = null, suggestedSong = null) {
       ),
     );
   }
-  if (id !== ephemeralId) release();
-  showPhoto();
+  if (!draft && id !== ephemeralId) release();
   const form = el("form", null, { noValidate: true });
   const fields = {},
     fieldErrors = {};
@@ -1034,16 +1010,7 @@ function edit(id, origin = null, suggestedSong = null) {
       el("p", `写真の表示：${p.dateCandidate}（年を補ってください）`),
     );
   if (p?.reviewReasons.length) form.append(el("p", explain(p)));
-  const ack = el("input", null, { type: "checkbox", id: "ack" }),
-    keep = el("input", null, { type: "checkbox", id: "keep" });
-  if (p?.reviewReasons.includes("unknown")) {
-    const l = el("label", null);
-    l.append(
-      ack,
-      document.createTextNode("4項目を見比べ、入力内容を確認しました"),
-    );
-    form.append(l);
-  }
+  const keep = el("input", null, { type: "checkbox", id: "keep" });
   if (p?.reviewReasons.includes("duplicate")) {
     form.append(el("h2", "既存の記録の確認"));
     state.performances
@@ -1065,13 +1032,71 @@ function edit(id, origin = null, suggestedSong = null) {
     form.append(l);
   }
   form.addEventListener("change", () => (dirty = true));
-  const submit = el("button", p ? "修正を保存" : "記録を保存", {
-    type: "submit",
-    className: "primary",
+  const submit = el(
+    "button",
+    draft ? "登録" : p ? "修正を保存" : "記録を保存",
+    {
+      type: "submit",
+      className: "primary",
+    },
+  );
+  if (draft) {
+    const candidates = ocrSongCandidates(
+      state.songs,
+      draft.title || "",
+      draft.artist || "",
+      3,
+      nameObservations,
+    );
+    if (candidates.length) {
+      const choices = section(el("h2", "登録済みの曲の候補"));
+      for (const song of candidates)
+        choices.append(
+          button(song.title + " / " + song.artist, () => {
+            fields.title.value = song.title;
+            fields.artist.value = song.artist;
+            syncCategory();
+            dirty = true;
+          }),
+        );
+      form.append(choices);
+    }
+    if (draft.timedOut)
+      form.append(
+        el("p", "10秒で読み取りを終了しました。読めた項目は残しています。", {
+          className: "muted",
+        }),
+      );
+    if (preview)
+      form.append(
+        el("img", null, {
+          src: preview,
+          alt: "取り込んだ写真",
+          className: "preview",
+        }),
+      );
+  } else showPhoto();
+  const cancel = button("キャンセル", async () => {
+    if (saving) return;
+    if (draft) {
+      dirty = false;
+      if (await leave()) showEditOrigin();
+      return;
+    }
+    if (dirty && !confirm("未保存の編集を破棄しますか？")) return;
+    dirty = false;
+    if (editOrigin?.kind === "result" && preview && id === ephemeralId) {
+      resultView(p);
+      return;
+    }
+    if (await leave()) showEditOrigin();
   });
-  form.append(errors, submit);
+  const actions = el("div", null, { className: "actions" });
+  actions.append(cancel, submit);
+  form.append(errors, actions);
   form.onsubmit = async (e) => {
     e.preventDefault();
+    if (saving || submit.disabled) return;
     submit.disabled = true;
     try {
       const input = Object.fromEntries(
@@ -1095,6 +1120,7 @@ function edit(id, origin = null, suggestedSong = null) {
       }
       errors.textContent = "";
       const moved =
+        !draft &&
         p &&
         p.songId &&
         (input.title !== p.titleCandidate ||
@@ -1104,12 +1130,19 @@ function edit(id, origin = null, suggestedSong = null) {
         !confirm("この記録が別の曲に移動する可能性があります。保存しますか？")
       )
         return;
-      const saved = saveRecord(input, state, id, {
-        acknowledged: ack.checked,
+      const saved = saveRecord({ ...draft, ...input }, state, id, {
+        acknowledged: true,
         keepSeparate: keep.checked,
       });
       await commit(saved.data);
-      if (!p) analytics.recordAdded();
+      if (draft || !p) analytics.recordAdded();
+      if (draft) {
+        resultDraft = null;
+        release();
+        editOrigin = null;
+        resultView(saved.record);
+        return;
+      }
       say("保存しました。");
       if (preview && id === ephemeralId) resultView(saved.record);
       else if (!p) {
@@ -1129,26 +1162,15 @@ function edit(id, origin = null, suggestedSong = null) {
       submit.disabled = false;
     }
   };
-  root.append(
-    form,
-    button("キャンセル", async () => {
-      if (dirty && !confirm("未保存の編集を破棄しますか？")) return;
-      dirty = false;
-      if (editOrigin?.kind === "result" && preview && id === ephemeralId) {
-        resultView(p);
-        return;
-      }
-      if (await leave()) showEditOrigin();
-    }),
-  );
-  if (p?.sungDate && p.songId && p.reviewReasons.includes("order"))
+  root.append(form);
+  if (!draft && p?.sungDate && p.songId && p.reviewReasons.includes("order"))
     root.append(
       button("同日の順番を確認", async () => {
         if (await leave())
           orderView(p.songId, p.sungDate, () => edit(p.id, editOrigin));
       }),
     );
-  if (p)
+  if (p && !draft)
     root.append(
       button(
         "この歌唱記録を削除",
