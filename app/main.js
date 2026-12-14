@@ -921,15 +921,22 @@ function edit(id, origin = null, suggestedSong = null, draft = null) {
   const fields = {},
     fieldErrors = {};
   const errors = el("p", "", { className: "error", role: "alert" });
+  const isNewRecord = !p || !!draft;
+  const titleField = [
+    "title",
+    "曲名",
+    suggestedSong?.title ?? p?.titleCandidate ?? "",
+    "text",
+  ];
+  const artistField = [
+    "artist",
+    "アーティスト",
+    suggestedSong?.artist ?? p?.artistCandidate ?? "",
+    "text",
+  ];
   for (const [name, title, value, type] of [
     ["date", "歌った日付", entryDate(p), "date"],
-    ["title", "曲名", suggestedSong?.title ?? p?.titleCandidate ?? "", "text"],
-    [
-      "artist",
-      "アーティスト",
-      suggestedSong?.artist ?? p?.artistCandidate ?? "",
-      "text",
-    ],
+    ...(isNewRecord ? [artistField, titleField] : [titleField, artistField]),
     [
       "score",
       "点数",
@@ -1007,6 +1014,7 @@ function edit(id, origin = null, suggestedSong = null, draft = null) {
     title: fields.title,
     artist: fields.artist,
     songs: state.songs,
+    performances: isNewRecord ? state.performances : undefined,
     onChange: () => {
       dirty = true;
       syncCategory();

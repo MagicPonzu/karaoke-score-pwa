@@ -1,4 +1,7 @@
+import { key } from "./domain.js";
 import { el } from "./ui.js";
+
+const suggestionLimit = 8;
 const normalize = (value) =>
   value
     .normalize("NFKC")
@@ -9,7 +12,7 @@ export function suggestedNames(
   songs,
   query,
   field = "title",
-  { limit = 8, relatedTo = "" } = {},
+  { limit = suggestionLimit, relatedTo = "" } = {},
 ) {
   const term = normalize(query);
   const counterpart = normalize(relatedTo);
@@ -41,7 +44,34 @@ export function knownSongTitle(songs, title, artist) {
   );
   return matches.length === 1 ? matches[0].title : title;
 }
-export function mountSongSuggestions({ title, artist, songs, onChange }) {
+function popularNames(songs, songCounts, field, artist) {
+  if (field === "title" && !artist.trim()) return [];
+  const artistKey = key("", artist);
+  const counts = new Map();
+  for (const song of songs) {
+    if (field === "title" && key("", song.artist) !== artistKey) continue;
+    const name = song[field];
+    const count = songCounts.get(song.id);
+    if (name && count) counts.set(name, (counts.get(name) ?? 0) + count);
+  }
+  return [...counts]
+    .sort(
+      ([a, aCount], [b, bCount]) => bCount - aCount || a.localeCompare(b, "ja"),
+    )
+    .slice(0, suggestionLimit)
+    .map(([name]) => name);
+}
+export function mountSongSuggestions({
+  title,
+  artist,
+  songs,
+  performances,
+  onChange,
+}) {
+  const songCounts = new Map();
+  for (const { songId } of performances ?? []) {
+    songCounts.set(songId, (songCounts.get(songId) ?? 0) + 1);
+  }
   const controls = [];
   const select = (name, control) => {
     control.input.value = name;
@@ -106,9 +136,12 @@ export function mountSongSuggestions({ title, artist, songs, onChange }) {
       controls
         .filter((item) => item !== control)
         .forEach((item) => item.close());
-      options = suggestedNames(songs, input.value, field, {
-        relatedTo: (field === "title" ? artist : title).value,
-      });
+      options =
+        performances && input.value === ""
+          ? popularNames(songs, songCounts, field, artist.value)
+          : suggestedNames(songs, input.value, field, {
+              relatedTo: (field === "title" ? artist : title).value,
+            });
       active = -1;
       input.removeAttribute("aria-activedescendant");
       list.replaceChildren();
