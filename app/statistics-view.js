@@ -4,6 +4,7 @@ import { el, button, section, fold, scoreNode } from "./ui.js";
 import {
   singingRate,
   singingRateLimit,
+  singingRateVisits,
   singingRateWeight,
   statistics,
 } from "./statistics.js";
@@ -15,24 +16,22 @@ const date = (value) => value?.replaceAll("-", "/") || "日付なし";
 
 function rateValue(rate) {
   const value = el("div", null, { className: "rating-value" });
-  value.append(scoreNode(rate.score, "rating-score"));
-  if (rate.count < singingRateLimit)
+  if (rate.score !== null) value.append(scoreNode(rate.score, "rating-score"));
+  else {
     value.append(
-      el(
-        "span",
-        `${rate.count ? "暫定 · " : ""}対象 ${rate.count}/${singingRateLimit}曲`,
-        {
-          className: "muted",
-        },
-      ),
+      el("strong", `対象 ${rate.count}/${singingRateLimit}曲`),
+      el("span", `あと${singingRateLimit - rate.count}曲で算出`, {
+        className: "muted",
+      }),
     );
+  }
   return value;
 }
 
 export function singingRateResult(rate, before = undefined) {
   const value = rateValue(rate);
   if (rate.score !== null && before === null)
-    value.append(el("span", "初回算出"));
+    value.append(el("span", "算出できました"));
   if (rate.score !== null && typeof before === "number") {
     const displayedMilli = (score) =>
       Math.round(Number(score.toFixed(3)) * 1000);
@@ -57,23 +56,38 @@ export function singingRateResult(rate, before = undefined) {
   return section(el("h2", "歌唱レート"), value);
 }
 
+function singingRateHelp() {
+  const help = el("div", null, { className: "rating-help" });
+  const bubble = el(
+    "p",
+    `採点記録がある日を1回と数え、直近${singingRateVisits}回で歌った曲のうち、別々の2日以上に記録がある曲が対象です。各曲の加重平均（最新100%、1回前${singingRateWeight}%）が高い${singingRateLimit}曲を平均します。`,
+    { id: "rating-help-text", className: "rating-bubble", hidden: true },
+  );
+  const setOpen = (open) => {
+    bubble.hidden = !open;
+    question.setAttribute("aria-expanded", String(open));
+  };
+  const question = button("？", () => setOpen(bubble.hidden));
+  question.setAttribute("aria-label", "歌唱レートの算出方法");
+  question.setAttribute("aria-controls", bubble.id);
+  setOpen(false);
+  question.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") setOpen(false);
+  });
+  question.addEventListener("blur", () => setOpen(false));
+  help.append(question, bubble);
+  return help;
+}
+
 function singingRateSummary(data, onSong) {
   const rate = singingRate(data.songs, data.performances, { history: true });
-  const help = el("details", null, { className: "rating-help" });
-  const question = el("summary", "？");
-  question.setAttribute("aria-label", "歌唱レートの算出方法");
-  help.append(
-    question,
-    el(
-      "p",
-      `2日以上にわたって歌った曲が対象です。曲ごとに最新を100%、1回前を${singingRateWeight}%として加重平均し、古い点ほど重みを減らします。上位${singingRateLimit}曲を平均し、${singingRateLimit}曲未満は対象曲だけで暫定値を出します。`,
-    ),
-  );
   const heading = el("div", null, { className: "rating-heading" });
-  heading.append(el("h2", "歌唱レート"), help);
-  const box = section(heading, rateValue(rate), singingRateTrend(rate.points));
+  heading.append(el("h2", "歌唱レート"), singingRateHelp());
+  const box = section(heading, rateValue(rate));
+  if (rate.points.length) box.append(singingRateTrend(rate.points));
   if (rate.rows.length) {
-    const songs = fold(`採用曲を見る（${rate.count}曲）`);
+    const label = rate.score === null ? "対象曲" : "採用曲";
+    const songs = fold(`${label}を見る（${rate.count}曲）`);
     const list = el("ol", null, { className: "rating-songs" });
     for (const [index, { song, score }] of rate.rows.entries()) {
       const row = button("", () => onSong(song.id), "ranking-row");

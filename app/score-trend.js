@@ -57,35 +57,27 @@ export function trendScale(points) {
 export function singingRateTrend(points) {
   const box = el("div", null, { className: "rating-trend" });
   box.append(el("h3", "歌唱レートの推移"));
-  if (!points.length) {
-    box.append(
-      el("p", "同じ曲を別の日に歌うと記録が始まります。", {
-        className: "muted",
-      }),
-    );
-    return box;
-  }
-  const times = points.map(({ date }) => Date.parse(date));
-  const first = times[0],
-    last = times.at(-1);
+  const first = points[0].visit,
+    last = points.at(-1).visit;
   const { min, max, ticks } = trendScale(
-    points.map(({ score }) => ({ scoreMilli: score * 1000 })),
+    points
+      .filter(({ score }) => score !== null)
+      .map(({ score }) => ({ scoreMilli: score * 1000 })),
   );
   const left = 37,
     right = 342,
     top = 12,
     bottom = 117;
-  const x = (i) =>
+  const x = (visit) =>
     first === last
       ? (left + right) / 2
-      : left + ((times[i] - first) / (last - first)) * (right - left);
+      : left + ((visit - first) / (last - first)) * (right - left);
   const y = (score) => bottom - ((score - min) / (max - min)) * (bottom - top);
   const chart = svgNode("svg", {
     viewBox: "0 0 360 145",
     class: "trend-svg",
     role: "img",
-    "aria-label":
-      "歌唱日ごとの歌唱レート。歌唱日を選ぶと、その日の点数を確認できます。",
+    "aria-label": "カラオケの回数ごとの歌唱レート。各回は等間隔です。",
   });
   for (const tick of ticks) {
     chart.append(
@@ -108,26 +100,47 @@ export function singingRateTrend(points) {
       ),
     );
   }
-  if (points.length > 1) {
-    chart.append(
-      svgNode("polyline", {
-        points: points.map(({ score }, i) => `${x(i)},${y(score)}`).join(" "),
-        class: "trend-line",
-      }),
-    );
+  const line = [];
+  for (const [i, { visit, score }] of points.entries()) {
+    if (score === null) continue;
+    const previous = points[i - 1]?.score;
+    const next = points[i + 1]?.score;
+    line.push(`${previous == null ? "M" : "L"}${x(visit)},${y(score)}`);
+    if (previous == null && next == null)
+      chart.append(
+        svgNode("circle", {
+          cx: x(visit),
+          cy: y(score),
+          r: 4,
+          class: "trend-point",
+        }),
+      );
   }
-  const indices = points.length > 1 ? [0, points.length - 1] : [0];
-  for (const i of indices) {
+  chart.append(svgNode("path", { d: line.join(" "), class: "trend-line" }));
+  const tickCount = Math.min(5, points.length);
+  const visits =
+    first === last
+      ? [first]
+      : Array.from(
+          { length: tickCount },
+          (_, i) => first + Math.round((i * (last - first)) / (tickCount - 1)),
+        );
+  for (const visit of visits) {
     chart.append(
       svgNode(
         "text",
         {
-          x: x(i),
+          x: x(visit),
           y: 137,
-          "text-anchor": first === last ? "middle" : i === 0 ? "start" : "end",
+          "text-anchor":
+            visit === first && visit !== last
+              ? "start"
+              : visit === last && visit !== first
+                ? "end"
+                : "middle",
           class: "histogram-tick",
         },
-        points[i].date.replaceAll("-", "/"),
+        `${visit}回目`,
       ),
     );
   }
@@ -135,18 +148,25 @@ export function singingRateTrend(points) {
   chart.append(mark);
   const caption = el("p", null, { className: "trend-caption", role: "status" });
   const select = el("select", null, { id: "rating-date" });
-  points.forEach(({ date }, i) => {
+  points.forEach(({ date, visit }, i) => {
     select.append(
-      el("option", date.replaceAll("-", "/"), { value: String(i) }),
+      el("option", `${visit}回目 · ${date.replaceAll("-", "/")}`, {
+        value: String(i),
+      }),
     );
   });
   const show = (i) => {
-    const { date, score, count } = points[i];
-    mark.setAttribute("cx", x(i));
-    mark.setAttribute("cy", y(score));
+    const { date, visit, score, count } = points[i];
+    mark.setAttribute("visibility", score === null ? "hidden" : "visible");
+    if (score !== null) {
+      mark.setAttribute("cx", x(visit));
+      mark.setAttribute("cy", y(score));
+    }
     caption.replaceChildren(
-      el("span", `${date.replaceAll("-", "/")} · ${count}曲`),
-      scoreNode(score),
+      el("span", `${visit}回目 · ${date.replaceAll("-", "/")}`),
+      score === null
+        ? el("span", `対象 ${count}曲・算出なし`)
+        : scoreNode(score),
     );
     select.value = String(i);
   };
@@ -154,7 +174,7 @@ export function singingRateTrend(points) {
   box.append(chart, caption);
   if (points.length > 1) {
     const controls = el("div", null, { className: "quick-filter" });
-    controls.append(el("label", "歌唱日", { htmlFor: select.id }), select);
+    controls.append(el("label", "回数", { htmlFor: select.id }), select);
     box.append(controls);
   }
   show(points.length - 1);

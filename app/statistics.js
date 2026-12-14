@@ -9,19 +9,21 @@ const isScored = (p) =>
   p.scoreMilli <= 100000;
 
 export const singingRateLimit = 20;
+export const singingRateVisits = 5;
 export const singingRateWeight = preferenceDefaults.previousWeight;
 
-function rateOf(rows) {
+function rateOf(rows, visit) {
   const ranked = [...rows.values()]
-    .filter((row) => row.eligible)
+    .filter((row) => row.eligible && visit - row.lastVisit < singingRateVisits)
     .map(({ song, sum, weight }) => ({ song, score: sum / weight }))
     .sort((a, b) => b.score - a.score || a.song.id.localeCompare(b.song.id))
     .slice(0, singingRateLimit);
   const count = ranked.length;
   return {
-    score: count
-      ? ranked.reduce((sum, row) => sum + row.score, 0) / count
-      : null,
+    score:
+      count === singingRateLimit
+        ? ranked.reduce((sum, row) => sum + row.score, 0) / count
+        : null,
     count,
     rows: ranked,
   };
@@ -40,21 +42,29 @@ export function singingRate(songs, performances, { history = false } = {}) {
   const rows = new Map();
   const points = [];
   const decay = singingRateWeight / 100;
+  let visit = 0;
+  let visitDate;
   for (const [index, record] of records.entries()) {
     const { songId, sungDate, scoreMilli } = record;
+    if (sungDate !== visitDate) {
+      visit++;
+      visitDate = sungDate;
+    }
     let row = rows.get(songId);
     if (!row) {
       row = { song: byId.get(songId), sum: 0, weight: 0, firstDate: sungDate };
       rows.set(songId, row);
     }
     row.eligible = sungDate !== row.firstDate;
+    row.lastVisit = visit;
     addWeightedScore(row, scoreMilli / 1000, decay);
     if (history && records[index + 1]?.sungDate !== sungDate) {
-      const { score, count } = rateOf(rows);
-      if (score !== null) points.push({ date: sungDate, score, count });
+      const { score, count } = rateOf(rows, visit);
+      if (score !== null || points.length)
+        points.push({ date: sungDate, visit, score, count });
     }
   }
-  return { ...rateOf(rows), points };
+  return { ...rateOf(rows, visit), points };
 }
 
 export function scoreHistogram(records, binWidth = 1000) {
