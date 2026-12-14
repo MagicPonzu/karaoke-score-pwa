@@ -53,6 +53,114 @@ export function trendScale(points) {
     ],
   };
 }
+
+export function singingRateTrend(points) {
+  const box = el("div", null, { className: "rating-trend" });
+  box.append(el("h3", "歌唱レートの推移"));
+  if (!points.length) {
+    box.append(
+      el("p", "同じ曲を別の日に歌うと記録が始まります。", {
+        className: "muted",
+      }),
+    );
+    return box;
+  }
+  const times = points.map(({ date }) => Date.parse(date));
+  const first = times[0],
+    last = times.at(-1);
+  const { min, max, ticks } = trendScale(
+    points.map(({ score }) => ({ scoreMilli: score * 1000 })),
+  );
+  const left = 37,
+    right = 342,
+    top = 12,
+    bottom = 117;
+  const x = (i) =>
+    first === last
+      ? (left + right) / 2
+      : left + ((times[i] - first) / (last - first)) * (right - left);
+  const y = (score) => bottom - ((score - min) / (max - min)) * (bottom - top);
+  const chart = svgNode("svg", {
+    viewBox: "0 0 360 145",
+    class: "trend-svg",
+    role: "img",
+    "aria-label":
+      "歌唱日ごとの歌唱レート。歌唱日を選ぶと、その日の点数を確認できます。",
+  });
+  for (const tick of ticks) {
+    chart.append(
+      svgNode("line", {
+        x1: left,
+        x2: right,
+        y1: y(tick),
+        y2: y(tick),
+        class: "histogram-grid",
+      }),
+      svgNode(
+        "text",
+        {
+          x: left - 6,
+          y: y(tick) + 4,
+          "text-anchor": "end",
+          class: "histogram-tick",
+        },
+        tick,
+      ),
+    );
+  }
+  if (points.length > 1) {
+    chart.append(
+      svgNode("polyline", {
+        points: points.map(({ score }, i) => `${x(i)},${y(score)}`).join(" "),
+        class: "trend-line",
+      }),
+    );
+  }
+  const indices = points.length > 1 ? [0, points.length - 1] : [0];
+  for (const i of indices) {
+    chart.append(
+      svgNode(
+        "text",
+        {
+          x: x(i),
+          y: 137,
+          "text-anchor": first === last ? "middle" : i === 0 ? "start" : "end",
+          class: "histogram-tick",
+        },
+        points[i].date.replaceAll("-", "/"),
+      ),
+    );
+  }
+  const mark = svgNode("circle", { r: 4, class: "trend-point is-selected" });
+  chart.append(mark);
+  const caption = el("p", null, { className: "trend-caption", role: "status" });
+  const select = el("select", null, { id: "rating-date" });
+  points.forEach(({ date }, i) => {
+    select.append(
+      el("option", date.replaceAll("-", "/"), { value: String(i) }),
+    );
+  });
+  const show = (i) => {
+    const { date, score, count } = points[i];
+    mark.setAttribute("cx", x(i));
+    mark.setAttribute("cy", y(score));
+    caption.replaceChildren(
+      el("span", `${date.replaceAll("-", "/")} · ${count}曲`),
+      scoreNode(score),
+    );
+    select.value = String(i);
+  };
+  select.onchange = () => show(Number(select.value));
+  box.append(chart, caption);
+  if (points.length > 1) {
+    const controls = el("div", null, { className: "quick-filter" });
+    controls.append(el("label", "歌唱日", { htmlFor: select.id }), select);
+    box.append(controls);
+  }
+  show(points.length - 1);
+  return box;
+}
+
 export function scoreTrend(records) {
   const box = el("section", null, { className: "score-trend" });
   const heading = el("h2", "点数の推移");

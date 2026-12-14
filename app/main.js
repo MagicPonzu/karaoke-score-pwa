@@ -25,7 +25,8 @@ import {
 } from "./ui.js";
 import { createUpdates, createReloadGuard } from "./updates.js";
 import { mountUpdateControls } from "./updates-view.js";
-import { mountStatistics } from "./statistics-view.js";
+import { mountStatistics, singingRateResult } from "./statistics-view.js";
+import { singingRate } from "./statistics.js";
 import {
   categoryLabel,
   categoryMatches,
@@ -426,6 +427,8 @@ function dataView({ restore = false } = {}) {
   heading("データ", { scroll: !restore });
   mountStatistics(root, state, {
     preferences: dataPreferences,
+    onScoreBinWidthChange: (scoreBinWidth) => settings({ scoreBinWidth }),
+    onError: (error) => say(error.message),
     onSong: (id) => openSong(id, "data"),
     onReview: () => navigate("review").catch((error) => say(error.message)),
     onAdd: () => navigate("import").catch((error) => say(error.message)),
@@ -742,7 +745,10 @@ function showPhoto() {
     );
   }
 }
-function resultView(p, elapsed, timedOut, unsupported = false, layout = "") {
+function resultView(
+  p,
+  { previousRate, elapsed, timedOut, unsupported = false, layout = "" } = {},
+) {
   heading("保存完了");
   const card = section(
     el("h2", p.titleCandidate || "曲名なし"),
@@ -887,6 +893,12 @@ function resultView(p, elapsed, timedOut, unsupported = false, layout = "") {
       ),
     );
   root.append(actions);
+  root.append(
+    singingRateResult(
+      singingRate(state.songs, state.performances),
+      previousRate,
+    ),
+  );
 }
 
 function edit(id, origin = null, suggestedSong = null, draft = null) {
@@ -1135,20 +1147,24 @@ function edit(id, origin = null, suggestedSong = null, draft = null) {
         acknowledged: true,
         keepSeparate: keep.checked,
       });
+      const previousRate =
+        draft || !p
+          ? singingRate(state.songs, state.performances).score
+          : undefined;
       await commit(saved.data);
       if (draft || !p) analytics.recordAdded();
       if (draft) {
         resultDraft = null;
         release();
         editOrigin = null;
-        resultView(saved.record);
+        resultView(saved.record, { previousRate });
         return;
       }
       say("保存しました。");
       if (preview && id === ephemeralId) resultView(saved.record);
       else if (!p) {
         release();
-        resultView(saved.record);
+        resultView(saved.record, { previousRate });
       } else if (editOrigin?.kind === "song") {
         release();
         if (saved.record.songId) details(saved.record.songId);

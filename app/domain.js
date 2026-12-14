@@ -31,6 +31,11 @@ export function scoreValue(v) {
     throw Error("点数は0〜100、小数3桁までで入力してください。");
   return Math.round(Number(v) * 1000);
 }
+export function addWeightedScore(totals, score, decay) {
+  totals.sum = score + decay * totals.sum;
+  totals.weight = 1 + decay * totals.weight;
+}
+
 export function average(records, options) {
   const config = preferences(options);
   let eligible = records
@@ -51,13 +56,11 @@ export function average(records, options) {
     eligible = eligible.slice(-config.recentCount);
   const decay =
     config.averageMode === "weighted" ? config.previousWeight / 100 : 1;
-  let n = 0,
-    d = 0;
+  const totals = { sum: 0, weight: 0 };
   for (const p of eligible) {
-    n = p.scoreMilli / 1000 + decay * n;
-    d = 1 + decay * d;
+    addWeightedScore(totals, p.scoreMilli / 1000, decay);
   }
-  return d ? n / d : null;
+  return totals.weight ? totals.sum / totals.weight : null;
 }
 export const empty = () => ({ songs: [], performances: [] });
 export function compact(data) {

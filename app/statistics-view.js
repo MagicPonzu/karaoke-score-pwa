@@ -1,15 +1,105 @@
 import { histogram } from "./histogram.js";
 import { pieChart } from "./pie-chart.js";
 import { el, button, section, fold, scoreNode } from "./ui.js";
-import { statistics } from "./statistics.js";
+import {
+  singingRate,
+  singingRateLimit,
+  singingRateWeight,
+  statistics,
+} from "./statistics.js";
+import { singingRateTrend } from "./score-trend.js";
+import { preferences as personalPreferences } from "./preferences.js";
 import { selectableCategoryFilters, categoryLabel } from "./categories.js";
 
 const date = (value) => value?.replaceAll("-", "/") || "日付なし";
+
+function rateValue(rate) {
+  const value = el("div", null, { className: "rating-value" });
+  value.append(scoreNode(rate.score, "rating-score"));
+  if (rate.count < singingRateLimit)
+    value.append(
+      el(
+        "span",
+        `${rate.count ? "暫定 · " : ""}対象 ${rate.count}/${singingRateLimit}曲`,
+        {
+          className: "muted",
+        },
+      ),
+    );
+  return value;
+}
+
+export function singingRateResult(rate, before = undefined) {
+  const value = rateValue(rate);
+  if (rate.score !== null && before === null)
+    value.append(el("span", "初回算出"));
+  if (rate.score !== null && typeof before === "number") {
+    const displayedMilli = (score) =>
+      Math.round(Number(score.toFixed(3)) * 1000);
+    const difference = displayedMilli(rate.score) - displayedMilli(before);
+    value.append(
+      el(
+        "strong",
+        difference === 0
+          ? "変化なし"
+          : `${difference > 0 ? "+" : "−"}${(Math.abs(difference) / 1000).toFixed(3)}`,
+        {
+          className:
+            difference > 0
+              ? "rating-gain"
+              : difference < 0
+                ? "rating-loss"
+                : "muted",
+        },
+      ),
+    );
+  }
+  return section(el("h2", "歌唱レート"), value);
+}
+
+function singingRateSummary(data, onSong) {
+  const rate = singingRate(data.songs, data.performances, { history: true });
+  const help = el("details", null, { className: "rating-help" });
+  const question = el("summary", "？");
+  question.setAttribute("aria-label", "歌唱レートの算出方法");
+  help.append(
+    question,
+    el(
+      "p",
+      `2日以上にわたって歌った曲が対象です。曲ごとに最新を100%、1回前を${singingRateWeight}%として加重平均し、古い点ほど重みを減らします。上位${singingRateLimit}曲を平均し、${singingRateLimit}曲未満は対象曲だけで暫定値を出します。`,
+    ),
+  );
+  const heading = el("div", null, { className: "rating-heading" });
+  heading.append(el("h2", "歌唱レート"), help);
+  const box = section(heading, rateValue(rate), singingRateTrend(rate.points));
+  if (rate.rows.length) {
+    const songs = fold(`採用曲を見る（${rate.count}曲）`);
+    const list = el("ol", null, { className: "rating-songs" });
+    for (const [index, { song, score }] of rate.rows.entries()) {
+      const row = button("", () => onSong(song.id), "ranking-row");
+      const identity = el("span", null, { className: "song-identity" });
+      identity.append(el("strong", song.title), el("small", song.artist));
+      row.append(
+        el("span", String(index + 1), { className: "ranking-number" }),
+        identity,
+        scoreNode(score, "score-inline"),
+      );
+      const item = el("li");
+      item.append(row);
+      list.append(item);
+    }
+    songs.append(list);
+    box.append(songs);
+  }
+  return box;
+}
+
 export function mountStatistics(
   parent,
   data,
-  { onSong, onReview, onAdd, preferences = {} },
+  { onSong, onReview, onAdd, onScoreBinWidthChange, onError, preferences = {} },
 ) {
+  let { scoreBinWidth } = personalPreferences(data.settings);
   const category = el("select", null, { id: "data-category" });
   for (const [value, label] of selectableCategoryFilters(
     data.settings,
@@ -21,7 +111,7 @@ export function mountStatistics(
   const filter = el("div", null, { className: "quick-filter" });
   filter.append(el("label", "カテゴリ", { htmlFor: category.id }), category);
   const content = el("div", null, { className: "statistics-content" });
-  parent.append(filter, content);
+  parent.append(singingRateSummary(data, onSong), filter, content);
   function table(title, rows, heading = "項目") {
     const wrapper = fold(title);
     const table = el("table", null, { className: "data-table" });
@@ -58,7 +148,9 @@ export function mountStatistics(
   }
   function draw() {
     content.replaceChildren();
-    const stats = statistics(data.songs, data.performances, category.value);
+    const statsFor = (width) =>
+      statistics(data.songs, data.performances, category.value, width);
+    const stats = statsFor(scoreBinWidth);
     if (!stats.count) {
       content.append(
         el("p", "表示できる記録がありません。", { className: "empty" }),
@@ -138,7 +230,22 @@ export function mountStatistics(
       return box;
     };
     const distribution = chartFold("点数の分布", "score");
-    distribution.append(histogram(stats.histogram));
+    distribution.append(
+      histogram(stats.histogram, {
+        binWidth: scoreBinWidth,
+        onChange: async (width) => {
+          category.disabled = true;
+          try {
+            await onScoreBinWidthChange(width);
+            scoreBinWidth = width;
+            return statsFor(width).histogram;
+          } finally {
+            category.disabled = false;
+          }
+        },
+        onError,
+      }),
+    );
     const artists = chartFold("アーティスト別の歌唱回数", "artists");
     artists.append(pieChart("アーティスト別の歌唱回数", stats.artists));
     const categories = table(

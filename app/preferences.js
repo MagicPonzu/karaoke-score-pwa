@@ -1,16 +1,21 @@
 import { validCategory, normalizeHiddenCategories } from "./categories.js";
 
+export const scoreBinWidths = Object.freeze([1000, 500, 100]);
+
 export const preferenceDefaults = Object.freeze({
   averageMode: "weighted",
   previousWeight: 80,
   recentCount: 5,
   defaultCategory: "",
   hiddenCategories: Object.freeze([]),
+  scoreBinWidth: 500,
 });
 
 export function preferences(values = {}) {
   const input = values || {};
   const result = { ...preferenceDefaults };
+  if (scoreBinWidths.includes(input.scoreBinWidth))
+    result.scoreBinWidth = input.scoreBinWidth;
   result.hiddenCategories = normalizeHiddenCategories(input.hiddenCategories);
   if (["simple", "weighted", "recent"].includes(input.averageMode))
     result.averageMode = input.averageMode;
