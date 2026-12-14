@@ -5,14 +5,29 @@ const normalize = (value) =>
     .toLocaleLowerCase("ja")
     .replace(/[ァ-ヶ]/gu, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60))
     .replace(/\s+/gu, "");
-export function suggestedNames(songs, query, field = "title", limit = 8) {
+export function suggestedNames(
+  songs,
+  query,
+  field = "title",
+  { limit = 8, relatedTo = "" } = {},
+) {
   const term = normalize(query);
-  if (!term) return [];
+  const counterpart = normalize(relatedTo);
+  if (!term && !counterpart) return [];
+  const otherField = field === "title" ? "artist" : "title";
+  const related = new Set(
+    counterpart
+      ? songs
+          .filter((song) => normalize(song[otherField]) === counterpart)
+          .map((song) => song[field])
+      : [],
+  );
   return [...new Set(songs.map((song) => song[field]))]
     .map((name) => ({ name, key: normalize(name) }))
-    .filter(({ key }) => key.includes(term))
+    .filter(({ name, key }) => (term ? key.includes(term) : related.has(name)))
     .sort(
       (a, b) =>
+        Number(related.has(b.name)) - Number(related.has(a.name)) ||
         Number(!a.key.startsWith(term)) - Number(!b.key.startsWith(term)) ||
         a.name.localeCompare(b.name, "ja"),
     )
@@ -91,7 +106,9 @@ export function mountSongSuggestions({ title, artist, songs, onChange }) {
       controls
         .filter((item) => item !== control)
         .forEach((item) => item.close());
-      options = suggestedNames(songs, input.value, field);
+      options = suggestedNames(songs, input.value, field, {
+        relatedTo: (field === "title" ? artist : title).value,
+      });
       active = -1;
       input.removeAttribute("aria-activedescendant");
       list.replaceChildren();
