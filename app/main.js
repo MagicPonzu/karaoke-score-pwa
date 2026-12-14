@@ -10,6 +10,7 @@ import {
   backup,
   reasons,
   editSong,
+  today,
 } from "./domain.js";
 import { read, write } from "./store.js";
 import { recognize } from "./ocr.js";
@@ -628,8 +629,9 @@ function importView() {
     input.onchange = () => {
       if (input.files[0]) {
         const file = input.files[0];
+        const captureDate = source === "cameraEntry" ? today() : "";
         leave()
-          .then((ok) => ok && runOCR(file, source))
+          .then((ok) => ok && runOCR(file, source, captureDate))
           .catch((error) => say(error.message));
       }
     };
@@ -653,7 +655,7 @@ function cameraGuideView() {
   cameraSession = new AbortController();
   mountCameraGuide(root, {
     signal: cameraSession.signal,
-    onCapture: (file) => runOCR(file, "cameraEntry"),
+    onCapture: (file, captureDate) => runOCR(file, "cameraEntry", captureDate),
     onCancel: (message) => {
       release();
       say(message);
@@ -661,7 +663,7 @@ function cameraGuideView() {
     },
   });
 }
-async function runOCR(file, source) {
+async function runOCR(file, source, captureDate = "") {
   if (busy) return;
   release();
   say("");
@@ -699,6 +701,7 @@ async function runOCR(file, source) {
             : "文字読み取りの準備中";
       },
       () => (decoded = true),
+      { captureDate },
     );
     if (signal.aborted) return;
     nameObservations = ocrNameObservations(values);
@@ -1418,7 +1421,7 @@ function settingsView({ backupOpen = false } = {}) {
     [
       "写真読み取り（β版）",
       [
-        "文字認識機能（OCR）で、カラオケの採点画面から日付・曲名・アーティスト・点数を読み取ります。写真は、採点画面の四隅と文字が、大きくはっきり写るように撮影してください。",
+        "写真から曲名・アーティスト・点数を読み取ります。アプリから撮影すると撮影日が入り、保存済みの写真を選ぶと画面の日付を読み取ります。",
         "読み取りは約10秒で終了し、読めた項目を残します。読み取った内容を写真と見比べ、誤りは編集してください。",
         "すべての採点画面や撮影条件に対応しているわけではありません。読めないときは手入力を利用できます。",
       ],

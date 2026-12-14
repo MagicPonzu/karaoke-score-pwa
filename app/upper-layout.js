@@ -278,6 +278,7 @@ export async function readUpperScreen(
   check = () => {},
   bonusDetected = false,
   aligned = false,
+  { knownHeartScore = "", captureDate = "" } = {},
 ) {
   const anchors = [80, 120, 160, 200]
     .map((c) => findLargeScore(image, c))
@@ -328,15 +329,17 @@ export async function readUpperScreen(
   };
   progress("採点画面の種類を確認中");
   const bonus = anchorCrop(image, anchor, [1.4, -0.45, 2.9, 0.9]);
-  let family = "",
+  let family = knownHeartScore ? "heart" : "",
     modeReads = [];
-  for (const input of [
-    bonus,
-    ...[60, 100, 130].map((c) => cropRegion(bonus, [0, 0, 1, 1], c, 20, 1)),
-    ...[35, 45, 60, 80, 120, 160, 200].map((c) =>
-      cropRegion(bonus, [0, 0, 1, 1], c, 20, 0),
-    ),
-  ]) {
+  for (const input of family
+    ? []
+    : [
+        bonus,
+        ...[60, 100, 130].map((c) => cropRegion(bonus, [0, 0, 1, 1], c, 20, 1)),
+        ...[35, 45, 60, 80, 120, 160, 200].map((c) =>
+          cropRegion(bonus, [0, 0, 1, 1], c, 20, 0),
+        ),
+      ]) {
     const data = await recognize(input, "11");
     modeReads.push(data.text);
     family = bonusFamily(data.text);
@@ -346,7 +349,7 @@ export async function readUpperScreen(
   // A warm large-score font plus two metadata rows above it is also a layout signal.
   // This path remains review-only and must be corroborated after reading the fields.
   if (inferred && anchor.type !== "gold") return null;
-  if (family && family !== anchor.type) return null; // Color and label disagreement must not pick a template.
+  if (family && family !== anchor.type && !knownHeartScore) return null; // Color and label disagreement must not pick a template.
   if (inferred) {
     // Reject decorative warm shapes before the expensive full template passes.
     // Metadata must appear in both rows above the large digits.
@@ -386,7 +389,7 @@ export async function readUpperScreen(
     family === "gold" ? 4.15 : 3.5,
     1.32,
   ]);
-  for (const cutoff of [35, 45, 60, 80, 120, 160, 200]) {
+  for (const cutoff of knownHeartScore ? [] : [35, 45, 60, 80, 120, 160, 200]) {
     const binary = cropRegion(score, [0, 0, 1, 1], cutoff, 20, 0),
       normalized = normalizeScore(binary);
     for (const [kind, pixels] of [
@@ -407,12 +410,12 @@ export async function readUpperScreen(
     }
   }
   if (!inferred) {
-    const partialScore = chooseUpperScore(results.score);
+    const partialScore = knownHeartScore || chooseUpperScore(results.score);
     if (partialScore)
       check({
         title: "",
         artist: "",
-        date: "",
+        date: captureDate,
         score: partialScore,
         unknown: true,
         supported: true,
@@ -432,7 +435,9 @@ export async function readUpperScreen(
           artist: [-0.2, -0.36, 3.8, 0.23],
           date: [1.35, 1.1, 0.95, 0.32],
         };
-  const fields = ["title", "artist", "date"],
+  const fields = captureDate
+      ? ["title", "artist"]
+      : ["title", "artist", "date"],
     rawFields = Object.fromEntries(
       fields.map((field) => [field, anchorCrop(image, anchor, boxes[field])]),
     ),
@@ -488,13 +493,14 @@ export async function readUpperScreen(
         Object.entries(results).map(([k, items]) => [
           k,
           k === "score"
-            ? chooseUpperScore(items)
+            ? knownHeartScore || chooseUpperScore(items)
             : choose(items, k === "title" ? 30 : 40, 75),
         ]),
       );
       if (!inferred || (partial.score && partial.title && partial.artist))
         check({
           ...partial,
+          date: captureDate || partial.date,
           diagnostics: { results },
           unknown: true,
           supported: true,
@@ -503,7 +509,7 @@ export async function readUpperScreen(
         });
     }
   }
-  if (family === "heart") {
+  if (family === "heart" && !captureDate) {
     // Exclude the neighboring average, ranking and profile box from the date line.
     const narrow = anchorCrop(image, anchor, [1.4, 1.14, 0.83, 0.22], 320);
     for (const pixels of [
@@ -553,6 +559,7 @@ export async function readUpperScreen(
         check,
         true,
         true,
+        { captureDate },
       );
       if (
         alignedResult?.layout ===
@@ -589,7 +596,7 @@ export async function readUpperScreen(
       Object.entries(results).map(([k, v]) => [
         k,
         k === "score"
-          ? chooseUpperScore(v)
+          ? knownHeartScore || chooseUpperScore(v)
           : choose(v, k === "title" ? 30 : 40, 75),
       ]),
     );
@@ -663,6 +670,7 @@ export async function readUpperScreen(
   // Unreadable dates are never completed from the current date, neighboring photos, or a song dictionary.
   return {
     ...values,
+    date: captureDate || values.date,
     unknown: true,
     supported: true,
     reviewLayout: true,

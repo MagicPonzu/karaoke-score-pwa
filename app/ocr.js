@@ -1,4 +1,5 @@
 import { OCR_CONFIG } from "./ocr-config.js";
+import { rectifyWowPanel, wowPanelSource } from "./wow-layout.js";
 import { screenCrop } from "./vision.js";
 import { readPhoto } from "./screen-ocr.js";
 // Encoding can finish after the deadline. Check again at dispatch so a stopped
@@ -42,6 +43,7 @@ export async function recognize(
   signal,
   onProgress,
   onDecoded = () => {},
+  { captureDate = "" } = {},
 ) {
   let worker,
     objectURL,
@@ -73,6 +75,7 @@ export async function recognize(
   signal.addEventListener("abort", onAbort, { once: true });
   const result = (values, timedOut = false) => ({
     ...values,
+    date: captureDate || values.date,
     sourceHash: hash,
     parserVersion: values.parserVersion || OCR_CONFIG.fallbackParserVersion,
     elapsedMs: Math.round(performance.now() - started),
@@ -99,6 +102,36 @@ export async function recognize(
       context.drawImage(image, 0, 0, canvas.width, canvas.height);
       const pixels = context.getImageData(0, 0, canvas.width, canvas.height),
         region = screenCrop(pixels);
+      const cropFromSource = ({ left, top, width, height }) => {
+        const zoom = Math.min(
+          1,
+          OCR_CONFIG.maxImageSide / Math.max(width, height),
+        );
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(width * zoom));
+        canvas.height = Math.max(1, Math.round(height * zoom));
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        ctx.drawImage(
+          image,
+          left,
+          top,
+          width,
+          height,
+          0,
+          0,
+          canvas.width,
+          canvas.height,
+        );
+        return ctx.getImageData(0, 0, canvas.width, canvas.height);
+      };
+      const panelSource = wowPanelSource(
+        pixels,
+        image.naturalWidth,
+        image.naturalHeight,
+      );
+      const wowImage =
+        panelSource &&
+        rectifyWowPanel(cropFromSource(panelSource), panelSource.corners);
       let detailImage = null;
       if (
         region &&
@@ -115,24 +148,8 @@ export async function recognize(
           height = Math.min(
             image.naturalHeight - top,
             Math.ceil(region.height * image.naturalHeight),
-          ),
-          zoom = Math.min(1, OCR_CONFIG.maxImageSide / Math.max(width, height)),
-          detail = document.createElement("canvas");
-        detail.width = Math.max(1, Math.round(width * zoom));
-        detail.height = Math.max(1, Math.round(height * zoom));
-        const ctx = detail.getContext("2d", { willReadFrequently: true });
-        ctx.drawImage(
-          image,
-          left,
-          top,
-          width,
-          height,
-          0,
-          0,
-          detail.width,
-          detail.height,
-        );
-        detailImage = ctx.getImageData(0, 0, detail.width, detail.height);
+          );
+        detailImage = cropFromSource({ left, top, width, height });
       }
       image.src = "";
       hash = Array.from(
@@ -171,6 +188,8 @@ export async function recognize(
         checkpoint,
         {
           detailImage,
+          wowImage,
+          captureDate,
           onCandidate: (values) => {
             if (!finished) candidates.complete(values);
           },

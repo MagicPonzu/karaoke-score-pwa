@@ -1,3 +1,5 @@
+import { today } from "./domain.js";
+
 export function captureRectangle(
   videoWidth,
   videoHeight,
@@ -134,6 +136,7 @@ export function mountCameraGuide(root, { signal, onCapture, onCancel }) {
   capture.onclick = async () => {
     if (closed) return;
     capture.disabled = true;
+    const captureDate = today();
     try {
       const r = captureRectangle(
           video.videoWidth,
@@ -170,7 +173,10 @@ export function mountCameraGuide(root, { signal, onCapture, onCancel }) {
       );
       if (closed) return;
       stop();
-      await onCapture(new File([blob], "camera.jpg", { type: "image/jpeg" }));
+      await onCapture(
+        new File([blob], "camera.jpg", { type: "image/jpeg" }),
+        captureDate,
+      );
     } catch (e) {
       if (!closed) {
         status.textContent = e.message;

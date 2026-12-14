@@ -44,6 +44,7 @@ import {
   recoverScreen,
   rectify,
 } from "./vision.js";
+import { readWowPanel, readWowTitle } from "./wow-layout.js";
 import { textRegion } from "./region-text.js";
 import { validDate } from "./domain.js";
 const linesOf = (data) =>
@@ -106,6 +107,7 @@ export async function readScreen(
   encode,
   progress = () => {},
   check = () => {},
+  captureDate = "",
 ) {
   await worker.setParameters({
     tessedit_pageseg_mode: "11",
@@ -187,6 +189,7 @@ export async function readScreen(
     ["title", [0.06, 0.56, 0.44, 0.075]],
     ["artist", [0.06, 0.635, 0.44, 0.065]],
   ]) {
+    if (captureDate && field === "date") continue;
     progress(
       field === "date"
         ? "日付を読み取り中"
@@ -273,6 +276,8 @@ export async function readScreen(
   }
   const selected = Object.fromEntries(
     Object.entries(results).map(([k, v]) => {
+      if (captureDate && k === "date")
+        return [k, { value: captureDate, stable: true }];
       const chosen = consensus(
         k === "date" ? v.filter((i) => i.confidence >= 75) : v,
         k === "score" || k === "date",
@@ -336,6 +341,7 @@ export async function readLegacyScreen(
   encode,
   progress = () => {},
   check = () => {},
+  captureDate = "",
 ) {
   await worker.setParameters({
     tessedit_pageseg_mode: "11",
@@ -365,15 +371,17 @@ export async function readLegacyScreen(
       parserVersion: "photo-0.8",
     };
   const lines = linesOf(scan),
-    dateLines = lines.filter(
-      (l) =>
-        parsedDate(l.text) &&
-        l.bbox.x0 > image.width * 0.3 &&
-        l.bbox.x0 < image.width * 0.6 &&
-        l.bbox.y0 > image.height * 0.4 &&
-        l.bbox.y0 < image.height * 0.6,
-    );
-  if (dateLines.length !== 1)
+    dateLines = captureDate
+      ? []
+      : lines.filter(
+          (l) =>
+            parsedDate(l.text) &&
+            l.bbox.x0 > image.width * 0.3 &&
+            l.bbox.x0 < image.width * 0.6 &&
+            l.bbox.y0 > image.height * 0.4 &&
+            l.bbox.y0 < image.height * 0.6,
+        );
+  if (!captureDate && dateLines.length !== 1)
     return {
       title: "",
       artist: "",
@@ -382,8 +390,18 @@ export async function readLegacyScreen(
       unknown: true,
       parserVersion: "screen-0.3",
     };
-  const anchor = dateLines[0].bbox.y0,
-    date = parsedDate(dateLines[0].text),
+  const averageLabel =
+    captureDate &&
+    lines.find(
+      (line) =>
+        /全国\s*平均/.test(line.text) &&
+        line.bbox.x0 < image.width * 0.3 &&
+        line.bbox.y0 > image.height * 0.4 &&
+        line.bbox.y0 < image.height * 0.6,
+    );
+  const anchor =
+      dateLines[0]?.bbox.y0 ?? averageLabel?.bbox.y0 ?? image.height * 0.49,
+    date = captureDate || parsedDate(dateLines[0].text),
     supported = /全国\s*平均/.test(scan.text);
   const band = (start, end) =>
     lines
@@ -459,63 +477,68 @@ export async function readLegacyScreen(
       supported: true,
       parserVersion: "photo-0.8",
     });
-  const dateReads = [
-    { value: date, confidence: dateLines[0].confidence, source: "full" },
-  ];
-  const dateBox = dateLines[0].bbox;
-  for (const cutoff of [70, 100, 130]) {
-    const region = [
-      (dateBox.x0 - 6) / image.width,
-      (dateBox.y0 - 6) / image.height,
-      (dateBox.x1 - dateBox.x0 + 12) / image.width,
-      (dateBox.y1 - dateBox.y0 + 12) / image.height,
+  let dateReads = [],
+    dateStable = Boolean(captureDate),
+    chosenDate = date;
+  if (!captureDate) {
+    dateReads = [
+      { value: date, confidence: dateLines[0].confidence, source: "full" },
     ];
-    const pixels = textRegion(image, region, cutoff, 1);
-    if (!pixels) continue;
-    await worker.setParameters({
-      tessedit_pageseg_mode: "7",
-      tessedit_char_whitelist: "0123456789/.-",
-    });
-    const { data } = await worker.recognize(await encode(pixels));
-    check();
-    dateReads.push({
-      value: parsedDate(data.text),
-      confidence: data.confidence,
-      source: "green",
-    });
-  }
-  await worker.setParameters({
-    tessedit_pageseg_mode: "7",
-    tessedit_char_whitelist: "0123456789/.-",
-  });
-  const rawDate = await worker.recognize(
-    await encode(
-      colorRegion(image, [
+    const dateBox = dateLines[0].bbox;
+    for (const cutoff of [70, 100, 130]) {
+      const region = [
         (dateBox.x0 - 6) / image.width,
         (dateBox.y0 - 6) / image.height,
         (dateBox.x1 - dateBox.x0 + 12) / image.width,
         (dateBox.y1 - dateBox.y0 + 12) / image.height,
-      ]),
-    ),
-  );
-  check();
-  dateReads.push({
-    value: parsedDate(rawDate.data.text),
-    confidence: rawDate.data.confidence,
-    source: "raw",
-  });
-  const dateChoice = consensus(
-      dateReads.filter((i) => i.confidence >= 75),
-      true,
-    ),
-    dateStable =
-      dateChoice.stable &&
-      new Set(
-        dateReads
-          .filter((i) => i.value === dateChoice.value && i.confidence >= 75)
-          .map((i) => i.source),
-      ).size >= 2;
-  const chosenDate = dateStable ? dateChoice.value : date;
+      ];
+      const pixels = textRegion(image, region, cutoff, 1);
+      if (!pixels) continue;
+      await worker.setParameters({
+        tessedit_pageseg_mode: "7",
+        tessedit_char_whitelist: "0123456789/.-",
+      });
+      const { data } = await worker.recognize(await encode(pixels));
+      check();
+      dateReads.push({
+        value: parsedDate(data.text),
+        confidence: data.confidence,
+        source: "green",
+      });
+    }
+    await worker.setParameters({
+      tessedit_pageseg_mode: "7",
+      tessedit_char_whitelist: "0123456789/.-",
+    });
+    const rawDate = await worker.recognize(
+      await encode(
+        colorRegion(image, [
+          (dateBox.x0 - 6) / image.width,
+          (dateBox.y0 - 6) / image.height,
+          (dateBox.x1 - dateBox.x0 + 12) / image.width,
+          (dateBox.y1 - dateBox.y0 + 12) / image.height,
+        ]),
+      ),
+    );
+    check();
+    dateReads.push({
+      value: parsedDate(rawDate.data.text),
+      confidence: rawDate.data.confidence,
+      source: "raw",
+    });
+    const dateChoice = consensus(
+        dateReads.filter((i) => i.confidence >= 75),
+        true,
+      ),
+      dateStable =
+        dateChoice.stable &&
+        new Set(
+          dateReads
+            .filter((i) => i.value === dateChoice.value && i.confidence >= 75)
+            .map((i) => i.source),
+        ).size >= 2;
+    chosenDate = dateStable ? dateChoice.value : date;
+  }
 
   const artistReads = [
     { value: artist, confidence: fullArtist?.confidence || 0, source: "full" },
@@ -612,6 +635,7 @@ async function readSinglePhoto(
   encode,
   progress = () => {},
   check = () => {},
+  captureDate = "",
 ) {
   const frame = detectScreen(image);
   const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -654,6 +678,9 @@ async function readSinglePhoto(
     encode,
     progress,
     check,
+    false,
+    false,
+    { captureDate },
   );
   check();
   if (upperFirst) {
@@ -687,6 +714,7 @@ async function readSinglePhoto(
       encode,
       progress,
       check,
+      captureDate,
     );
     check({ ...legacy, unknown: true });
     if (legacy.unsupportedLayout)
@@ -698,6 +726,8 @@ async function readSinglePhoto(
           progress,
           check,
           true,
+          false,
+          { captureDate },
         )) || legacy
       );
     if (
@@ -726,6 +756,7 @@ async function readSinglePhoto(
     encode,
     progress,
     check,
+    captureDate,
   );
   check();
   if (modern.unsupportedLayout)
@@ -737,6 +768,8 @@ async function readSinglePhoto(
         progress,
         check,
         true,
+        false,
+        { captureDate },
       )) || modern
     );
   const evidence = {},
@@ -770,6 +803,9 @@ async function readSinglePhoto(
       encode,
       progress,
       check,
+      false,
+      false,
+      { captureDate },
     );
     return (
       upper || {
@@ -790,6 +826,9 @@ async function readSinglePhoto(
       encode,
       progress,
       check,
+      false,
+      false,
+      { captureDate },
     );
     if (upper) return upper;
   }
@@ -812,14 +851,46 @@ export async function readPhoto(
   check = () => {},
   options = {},
 ) {
-  const { detailImage } = options;
+  const { detailImage, wowImage, captureDate = "" } = options;
+  const wow = await readWowPanel(
+    worker,
+    wowImage,
+    encode,
+    progress,
+    check,
+    captureDate,
+  );
+  if (wow) {
+    options.onCandidate?.(wow);
+    return wow;
+  }
+  const wowTitle = await readWowTitle(worker, wowImage, encode, check);
+  const withWowTitle = (candidate) =>
+    wowTitle &&
+    candidate?.layout === "heart-bonus" &&
+    candidate.score &&
+    !candidate.title
+      ? { ...candidate, title: wowTitle }
+      : candidate;
+  const checkWithTitle = wowTitle
+    ? (candidate) => check(withWowTitle(candidate))
+    : check;
+  if (wowTitle) checkWithTitle.remainingMs = check.remainingMs;
   // Read the screen crop first only for portrait photos. A full landscape
   // preview is already useful and keeps its existing order of passes.
   const cropFirst = detailImage && image.height > image.width;
   const first = cropFirst ? detailImage : image;
   const second = cropFirst ? image : detailImage;
-  const primary = await readSinglePhoto(worker, first, encode, progress, check);
-  options.onCandidate?.(primary);
+  const firstRead = await readSinglePhoto(
+    worker,
+    first,
+    encode,
+    progress,
+    checkWithTitle,
+    captureDate,
+  );
+  const primary = captureDate ? { ...firstRead, date: captureDate } : firstRead;
+  options.onCandidate?.(withWowTitle(primary));
   check();
   if (
     !second ||
@@ -827,14 +898,21 @@ export async function readPhoto(
     (primary.layout &&
       ["title", "artist", "date", "score"].every((k) => primary[k]))
   )
-    return primary;
+    return withWowTitle(primary);
   progress(
     cropFirst
       ? "写真全体から読み取りを補っています"
       : "元の解像度で読み取りを補っています",
   );
-  const detail = await readSinglePhoto(worker, second, encode, progress, check);
-  const result = combinePhotoReads(primary, detail);
+  const detail = await readSinglePhoto(
+    worker,
+    second,
+    encode,
+    progress,
+    checkWithTitle,
+    captureDate,
+  );
+  const result = withWowTitle(combinePhotoReads(primary, detail));
   options.onCandidate?.(result);
   return result;
 }
