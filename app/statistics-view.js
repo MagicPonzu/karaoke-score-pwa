@@ -94,35 +94,37 @@ function singingRateSummary(data, onSong) {
     singingRateHelp(previousWeight),
   );
   const display = el("div", null, { role: "status" });
+  const songs = fold("採用曲");
+  const songLabel = songs.firstElementChild;
+  const list = el("ol", null, { className: "rating-songs" });
+  songs.append(list);
   const show = (value) => {
     const line = rateValue(value);
     if (value.date)
       line.append(el("span", date(value.date), { className: "muted" }));
     display.replaceChildren(line);
+    songs.hidden = !value.rows.length;
+    songLabel.textContent = value.score === null ? "対象曲" : "採用曲";
+    list.replaceChildren(
+      ...value.rows.map(({ song, score }, index) => {
+        const row = button("", () => onSong(song.id), "ranking-row");
+        const identity = el("span", null, { className: "song-identity" });
+        identity.append(el("strong", song.title), el("small", song.artist));
+        row.append(
+          el("span", String(index + 1), { className: "ranking-number" }),
+          identity,
+          scoreNode(score, "score-inline"),
+        );
+        const item = el("li");
+        item.append(row);
+        return item;
+      }),
+    );
   };
   const box = section(heading, display);
   if (rate.points.length) box.append(singingRateTrend(rate.points, show));
   else show(rate);
-  if (rate.rows.length) {
-    const label = rate.score === null ? "対象曲" : "採用曲";
-    const songs = fold(label);
-    const list = el("ol", null, { className: "rating-songs" });
-    for (const [index, { song, score }] of rate.rows.entries()) {
-      const row = button("", () => onSong(song.id), "ranking-row");
-      const identity = el("span", null, { className: "song-identity" });
-      identity.append(el("strong", song.title), el("small", song.artist));
-      row.append(
-        el("span", String(index + 1), { className: "ranking-number" }),
-        identity,
-        scoreNode(score, "score-inline"),
-      );
-      const item = el("li");
-      item.append(row);
-      list.append(item);
-    }
-    songs.append(list);
-    box.append(songs);
-  }
+  box.append(songs);
   return box;
 }
 

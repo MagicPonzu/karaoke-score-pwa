@@ -62,9 +62,9 @@ export function singingRate(
     row.lastVisit = visit;
     addWeightedScore(row, scoreMilli / 1000, decay);
     if (history && records[index + 1]?.sungDate !== sungDate) {
-      const { score, count } = rateOf(rows, visit);
-      if (score !== null || points.length)
-        points.push({ date: sungDate, visit, score, count });
+      const rate = rateOf(rows, visit);
+      if (rate.score !== null || points.length)
+        points.push({ date: sungDate, visit, ...rate });
     }
   }
   return { ...rateOf(rows, visit), points };
