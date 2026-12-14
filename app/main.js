@@ -23,6 +23,8 @@ import {
   scoreNode,
   compareSongRows,
   latestSungDate,
+  songIdentity,
+  searchKey,
 } from "./ui.js";
 import { createUpdates, createReloadGuard } from "./updates.js";
 import { mountUpdateControls } from "./updates-view.js";
@@ -54,7 +56,7 @@ import {
   compareHistory,
   entryCategory,
 } from "./preferences.js";
-import { mountPreferences } from "./preferences-view.js";
+import { mountPreferences, usageGuide } from "./preferences-view.js";
 const analytics = createAnalytics({
   measurementId: MEASUREMENT_ID,
   window,
@@ -70,7 +72,6 @@ let state,
   controller = null,
   preview = null,
   ephemeralId = null,
-  ocrReady = false,
   sort = "score",
   filter = "",
   categoryFilter = "all",
@@ -351,50 +352,49 @@ function songs({ restore = false } = {}) {
     categorySelect,
   );
   controls.append(fields);
+  const filterSummary = el("small", null, { className: "list-filter-summary" });
+  controls.firstElementChild.append(filterSummary);
   const list = el("div", null, { className: "song-list" });
+  const recordsBySong = new Map();
+  for (const record of state.performances) {
+    if (!recordsBySong.has(record.songId)) recordsBySong.set(record.songId, []);
+    recordsBySong.get(record.songId).push(record);
+  }
+  const summaries = state.songs.map((song) => {
+    const records = recordsBySong.get(song.id) || [];
+    return {
+      ...song,
+      ps: records,
+      avg: average(records, state.settings),
+      lastSungDate: latestSungDate(records),
+      queryKey: searchKey(song.title + " " + song.artist),
+    };
+  });
   const paint = () => {
     list.replaceChildren();
-    const query = searchTerm.normalize("NFKC").toLocaleLowerCase("ja").trim();
-    const items = state.songs
-      .map((song) => ({
-        ...song,
-        ps: state.performances.filter((p) => p.songId === song.id),
-      }))
-      .map((song) => ({
-        ...song,
-        avg: average(song.ps, state.settings),
-        lastSungDate: latestSungDate(song.ps),
-      }))
+    const query = searchKey(searchTerm);
+    const items = summaries
       .filter(
         (song) =>
           categoryMatches(song, categoryFilter) &&
           (!filter || song.artist === filter) &&
-          (!query ||
-            (song.title + " " + song.artist)
-              .normalize("NFKC")
-              .toLocaleLowerCase("ja")
-              .includes(query)),
+          song.queryKey.includes(query),
       )
       .sort((a, b) => compareSongRows(a, b, sort));
+    filterSummary.textContent =
+      filter || categoryFilter !== "all" ? "絞り込み中" : "";
+    filterSummary.hidden = !filterSummary.textContent;
     for (const song of items) {
       const row = button("", () => openSong(song.id), "song");
       row.dataset.songId = song.id;
-      const identity = el("span", null, { className: "song-identity" });
-      identity.append(
-        el("span", categoryLabel(song.category), {
-          className: "category category-" + (song.category || "none"),
-        }),
-        el("strong", song.title),
-        el("small", song.artist),
-      );
       const values = el("span", null, { className: "song-values" });
       values.append(
         scoreNode(song.avg),
-        el("small", `歌唱回数：${song.ps.length}回`, {
+        el("small", `${song.ps.length}回`, {
           className: "song-count",
         }),
       );
-      row.append(identity, values);
+      row.append(songIdentity(song, { showCategory: true }), values);
       list.append(row);
     }
     if (!items.length)
@@ -406,13 +406,26 @@ function songs({ restore = false } = {}) {
             : "まだ記録がありません。",
           { className: "empty" },
         ),
-        button("記録を追加", () => navigate("import"), "primary"),
+        state.songs.length
+          ? button("条件を解除", async () => {
+              search.value = searchTerm = "";
+              select.value = filter = "";
+              categorySelect.value = categoryFilter = "all";
+              paint();
+              search.focus({ preventScroll: true });
+              await changeListPreference({
+                artistFilter: "",
+                categoryFilter: "all",
+              });
+            })
+          : button("記録を追加", () => navigate("import"), "primary"),
       );
   };
   search.oninput = () => {
     searchTerm = search.value;
     paint();
   };
+  search.hidden = controls.hidden = !state.songs.length;
   root.append(search, controls, list);
   paint();
   if (restore)
@@ -609,13 +622,33 @@ function review() {
 }
 function importView() {
   edit(null, { kind: "import" });
-  const options = section(el("h2", "写真からの記録（β版）"));
-  const guided = button("枠に合わせて撮影", async () => {
-    if (await leave()) cameraGuideView();
-  });
-  guided.dataset.photo = "true";
-  guided.disabled = !ocrReady;
-  options.append(guided);
+  const form = root.querySelector("form");
+  const manualHeading = el("h2", "手入力", { tabIndex: -1 });
+  form.prepend(manualHeading);
+  form.classList.add("manual-entry");
+  const shortcuts = el("div", null, { className: "photo-entry-heading" });
+  shortcuts.append(
+    el("h2", "写真から記録"),
+    button(
+      "手入力へ",
+      () => {
+        manualHeading.scrollIntoView({ block: "start" });
+        manualHeading.focus({ preventScroll: true });
+      },
+      "text-button",
+    ),
+  );
+  const options = section(shortcuts);
+  options.className = "photo-entry";
+  const photoActions = el("div", null, { className: "photo-actions" });
+  const guided = button(
+    "枠に合わせて撮影",
+    async () => {
+      if (await leave()) cameraGuideView();
+    },
+    "primary",
+  );
+  photoActions.append(guided);
   for (const [text, source] of [
     ["カメラで撮る", "cameraEntry"],
     ["写真を選ぶ", "libraryEntry"],
@@ -636,17 +669,42 @@ function importView() {
       }
     };
     const control = button(text, () => input.click());
-    control.dataset.photo = "true";
-    control.disabled = !ocrReady;
-    options.append(control, input);
+    photoActions.append(control, input);
   }
-  if (!ocrReady)
-    options.append(button("読み取りを使えるようにする", () => prepare()));
-  root.append(options);
-  viewCleanup = updates.subscribe((next) => {
-    for (const control of options.querySelectorAll("button[data-photo]"))
-      control.disabled = !next.ready;
+  const feedback = el("p", "", {
+    className: "muted",
+    role: "status",
+    hidden: true,
   });
+  const setup = button(
+    "写真読み取りを準備",
+    async () => {
+      const state = await prepare();
+      if (!state.ready) {
+        feedback.textContent =
+          "準備できませんでした。通信を確認して再試行してください。";
+        feedback.hidden = false;
+      }
+    },
+    "primary",
+  );
+  options.append(photoActions, setup, feedback);
+  form.before(options);
+  const showReady = (next) => {
+    const setupFocused = document.activeElement === setup;
+    photoActions.hidden = !next.ready;
+    setup.hidden = next.ready || !next.supported;
+    setup.textContent = next.preparing ? "準備中…" : "写真読み取りを準備";
+    setup.disabled = next.preparing;
+    if (next.ready) {
+      feedback.hidden = true;
+      if (setupFocused) guided.focus({ preventScroll: true });
+    } else if (!next.supported) {
+      feedback.textContent = "このブラウザーでは手入力を使ってください。";
+      feedback.hidden = false;
+    }
+  };
+  viewCleanup = updates.subscribe(showReady);
 }
 
 function cameraGuideView() {
@@ -1411,62 +1469,7 @@ function settingsView({ backupOpen = false } = {}) {
     el("p", "Safariの共有 → ホーム画面に追加", { className: "muted" }),
   );
   root.append(install);
-  const guide = fold("このアプリの使い方・注意点");
-  guide.className = "fold settings-group app-guide";
-  for (const [title, paragraphs] of [
-    [
-      "記録と振り返り",
-      [
-        "「記録を追加」で歌った日付・曲名・アーティスト・点数を入力します。写真からの読み取りも使えます。",
-        "「曲一覧」は検索・並び替え・絞り込みに対応しています。曲を選択すると、歌唱履歴や点数の推移を確認できます。",
-        "「データ」では全体の集計を確認できます。平均の計算方法や表示するカテゴリは設定で変更できます。",
-      ],
-    ],
-    [
-      "写真読み取り（β版）",
-      [
-        "写真から曲名・アーティスト・点数を読み取ります。アプリから撮影すると撮影日が入り、保存済みの写真を選ぶと画面の日付を読み取ります。",
-        "読み取りは約10秒で終了し、読めた項目を残します。読み取った内容を写真と見比べ、誤りは編集してください。",
-        "すべての採点画面や撮影条件に対応しているわけではありません。読めないときは手入力を利用できます。",
-      ],
-    ],
-    [
-      "保存場所と仕組み",
-      [
-        "このアプリは、ブラウザーで動くWebアプリです。曲・歌唱記録・設定は、使っている端末のブラウザー内のデータベース（IndexedDB）に保存します。アプリを閉じても通常はデータが残りますが、保存は保証されません。",
-        "記録を管理するサーバーやアカウントはありません。別の端末・別のブラウザーとは自動同期しません。Safariとホーム画面のアプリでも、記録が別扱いになる場合があります。普段使う開き方を決めておくと安心です。",
-      ],
-    ],
-    [
-      "バックアップと復元",
-      [
-        "端末の故障・紛失・機種変更、ブラウザーのサイトデータ削除、容量不足などで記録が失われることがあります。ホーム画面への追加や「記録を消えにくくする」だけでは、記録の保全を保証できません。サーバーに記録の控えがないため、開発者側での復旧もできません。",
-        "定期的に「記録の保存・復元」から「記録をファイルに保存」を選び、「ファイルをダウンロード」を押してください。端末の「ファイル」などで実際に保存できたことを確認してから「保存できた」を押します。用意しただけではバックアップは完了しません。",
-        "バックアップは曲と歌唱記録をまとめたJSONファイルです。写真や、平均の計算方法・カテゴリの表示などの端末設定は含みません。「記録ファイルの追加」は今の記録を残して追加し、「保存ファイルからの復元」は今の記録をすべて置き換えます。復元前には現在の記録も保存してください。",
-      ],
-    ],
-    [
-      "通信とプライバシー",
-      [
-        "写真の文字読み取りと記録の集計は端末内で行います。通常のアプリ処理で、写真や歌唱記録を外部のAIサービスや記録用サーバーへ送信することはありません。写真そのものはアプリに保存せず、読み取った文字や点数などを保存します。写真ライブラリにある元写真はそのまま残ります。",
-        "アプリ本体と読み取り用ファイルはGitHub Pagesから取得します。この通信ではIPアドレスなどの接続情報が配信元に伝わります。バックアップをiCloud Driveなどへ保存する場合や、端末に未取得のクラウド上の写真を開く場合は、そのサービスとの通信が発生します。",
-        "共有端末では、同じブラウザーを使う人に記録を見られる可能性があります。バックアップにも曲名・日付・点数などが入るため、保管先や取り扱いに注意してください。",
-      ],
-    ],
-    [
-      "オフラインと更新",
-      [
-        "初回は本体と読み取り用ファイルの取得に約34 MiBの通信が必要です。必要なファイルが端末にそろえばオフラインでも使えます。ファイルが削除された場合の再取得や更新には通信が必要で、契約回線によって通信料金がかかります。",
-        "アプリのファイルは端末に一時保存（キャッシュ）されます。これは歌唱記録のデータベースとは別です。「一時ファイルを整理」は更新前の古いアプリファイルを対象にし、歌唱記録は削除しません。",
-        "新しい版は自動で取得し、入力・読み取り・保存が終わると自動更新します。「アプリの更新」から手動でも確認できます。配信サービスの停止やOS・ブラウザーの変更などで、取得・更新・一部の機能が使えなくなる場合があります。端末に準備済みのファイルが残っている間はオフラインで利用できますが、将来の動作を保証するものではありません。",
-      ],
-    ],
-  ]) {
-    guide.append(el("h3", title));
-    for (const paragraph of paragraphs) guide.append(el("p", paragraph));
-  }
-  guide.append(el("h3", "クレジット"), el("p", "制作：早川航太"));
-  root.append(guide);
+  root.append(usageGuide());
   root.append(el("p", `バージョン ${APP_VERSION}`, { className: "version" }));
   viewCleanup = () => {
     disposeUpdates();
@@ -1711,9 +1714,6 @@ async function showRestoreReview(payload, current = null, message = "") {
 function prepare() {
   return updates.prepare();
 }
-updates.subscribe((next) => {
-  ocrReady = next.ready;
-});
 window.addEventListener("beforeunload", (e) => {
   if (dirty || busy) {
     e.preventDefault();

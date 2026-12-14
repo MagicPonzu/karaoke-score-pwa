@@ -13,6 +13,8 @@
   --sub: #5b6a7e;
   --red: #ad2538;
   --tint: #eaf1fc;
+  --accent-line: #c6d8f0;
+  --panel-highlight: #f7faff;
 }
 * {
   box-sizing: border-box;
@@ -109,6 +111,10 @@ select {
   background: var(--panel);
   color: inherit;
   max-width: 100%;
+}
+input::placeholder {
+  color: var(--sub);
+  opacity: 1;
 }
 button {
   cursor: pointer;
@@ -375,11 +381,16 @@ nav {
   border-top: 1px solid var(--line);
 }
 nav button {
+  display: grid;
+  place-items: center;
+  row-gap: 0.15rem;
   border: 0;
   min-width: 0;
-  font-size: 0.8rem;
+  min-height: 51px;
+  font-size: 0.69rem;
   font-weight: 600;
-  padding: 0.65rem 0.15rem;
+  line-height: 1.2;
+  padding: 0.32rem 0.15rem;
   color: var(--sub);
   background: transparent;
 }
@@ -416,6 +427,50 @@ details.fold > button {
 .filter-fields select {
   margin: 0;
   font-size: 0.85rem;
+}
+.list-filter-summary {
+  margin-inline-start: 0.5rem;
+  color: var(--blue);
+  font-weight: 500;
+}
+.photo-entry {
+  background: var(--panel-highlight);
+  border-color: var(--accent-line);
+}
+.photo-entry-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 0.5rem;
+  margin: -0.45rem 0 0.15rem;
+}
+.photo-entry-heading h2 {
+  margin: 0;
+}
+.photo-entry-heading button {
+  margin: 0;
+}
+.photo-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+.photo-actions .primary {
+  grid-column: 1 / -1;
+}
+.manual-entry {
+  margin-top: 1.05rem;
+}
+.manual-entry > h2 {
+  margin-bottom: 0.15rem;
+  scroll-margin-block-start: 0.75rem;
+}
+.manual-entry > label:first-of-type {
+  margin-top: 0.35rem;
+}
+.manual-entry .actions {
+  justify-content: flex-end;
 }
 .song-suggestions {
   position: relative;
@@ -538,6 +593,8 @@ body.hidden-preview img.preview {
     --sub: #afbdd0;
     --red: #ffb1be;
     --tint: #263d5a;
+    --accent-line: #435e7d;
+    --panel-highlight: #1c2e45;
   }
   button.primary {
     color: #122b4a;
@@ -695,7 +752,7 @@ input[type="date"]::-webkit-date-and-time-value {
 .stats-summary h2 {
   font-size: 0.75rem;
   color: var(--sub);
-  margin: 0 0 0.5rem;
+  margin: 0 0 0.25rem;
   font-weight: 500;
 }
 .stats-summary .score {
@@ -1033,12 +1090,12 @@ input[type="date"]::-webkit-date-and-time-value {
   }
 }
 
-.score-ranking {
-  padding: 0.8rem;
+.score-ranking h3 {
+  margin-top: 0.35rem;
+  color: var(--sub);
 }
-.score-ranking h2 {
-  font-size: 0.9rem;
-  margin: 0 0 0.4rem;
+.score-ranking ol + h3 {
+  margin-top: 0.7rem;
 }
 .score-ranking ol {
   list-style: none;
@@ -1150,6 +1207,10 @@ input[type="date"]::-webkit-date-and-time-value {
   align-items: center;
   column-gap: 0.5rem;
 }
+.rating-panel {
+  border-color: var(--accent-line);
+  background: var(--panel-highlight);
+}
 .rating-explainer {
   color: var(--sub);
   font-size: 0.7rem;
@@ -1208,8 +1269,19 @@ input[type="date"]::-webkit-date-and-time-value {
   background: var(--panel);
 }
 .rating-trend h3 {
-  margin: 0.8rem 0 0.3rem;
+  margin: 0;
   font-size: 0.95rem;
+}
+.rating-trend-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.2rem 0.5rem;
+  margin: 0.8rem 0 0.3rem;
+}
+.rating-trend-title small {
+  font-size: 0.72rem;
 }
 .rating-trend .trend-svg {
   aspect-ratio: 360 / 145;
@@ -1240,16 +1312,10 @@ input[type="date"]::-webkit-date-and-time-value {
   color: var(--blue);
 }
 
-nav button {
-  display: grid;
-  place-items: center;
-  min-height: 48px;
-  padding: 0.6rem 0.15rem;
-}
 nav button svg {
   display: block;
-  width: 26px;
-  height: 26px;
+  width: 23px;
+  height: 23px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.8;

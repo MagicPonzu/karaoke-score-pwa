@@ -1,4 +1,5 @@
 import { validDate } from "./domain.js";
+import { categoryLabel } from "./categories.js";
 export function el(tag, text = null, props = {}) {
   const node = document.createElement(tag);
   if (text !== null) node.textContent = text;
@@ -31,6 +32,25 @@ export function fold(title) {
   node.append(el("summary", title));
   return node;
 }
+
+export function songIdentity(
+  { title, artist, category },
+  { showCategory = false } = {},
+) {
+  const node = el("span", null, { className: "song-identity" });
+  if (showCategory && category)
+    node.append(
+      el("span", categoryLabel(category), {
+        className: `category category-${category}`,
+      }),
+    );
+  node.append(el("strong", title), el("small", artist));
+  return node;
+}
+
+export const searchKey = (value) =>
+  value.normalize("NFKC").toLocaleLowerCase("ja").trim();
+
 export function scoreNode(value, className = "") {
   const node = el("span", null, { className: "score " + className });
   if (value === null) node.textContent = "—";

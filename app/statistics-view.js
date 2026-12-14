@@ -1,6 +1,14 @@
 import { histogram } from "./histogram.js";
 import { pieChart } from "./pie-chart.js";
-import { el, button, section, fold, scoreNode } from "./ui.js";
+import {
+  el,
+  button,
+  section,
+  fold,
+  scoreNode,
+  songIdentity,
+  searchKey,
+} from "./ui.js";
 import {
   singingRate,
   singingRateLimit,
@@ -9,9 +17,23 @@ import {
 } from "./statistics.js";
 import { singingRateTrend } from "./score-trend.js";
 import { preferences as personalPreferences } from "./preferences.js";
-import { selectableCategoryFilters, categoryLabel } from "./categories.js";
+import { selectableCategoryFilters } from "./categories.js";
 
 const date = (value) => value?.replaceAll("-", "/") || "日付なし";
+
+function rankedSong(rank, song, value, onSong) {
+  const row = onSong
+    ? button("", onSong, "ranking-row")
+    : el("div", null, { className: "ranking-row" });
+  row.append(
+    el("span", String(rank), { className: "ranking-number" }),
+    songIdentity(song),
+    value,
+  );
+  const item = el("li");
+  item.append(row);
+  return item;
+}
 
 function rateValue(rate) {
   const value = el("div", null, { className: "rating-value" });
@@ -106,22 +128,15 @@ function singingRateSummary(data, onSong) {
     songs.hidden = !value.rows.length;
     songLabel.textContent = value.score === null ? "対象曲" : "採用曲";
     list.replaceChildren(
-      ...value.rows.map(({ song, score }, index) => {
-        const row = button("", () => onSong(song.id), "ranking-row");
-        const identity = el("span", null, { className: "song-identity" });
-        identity.append(el("strong", song.title), el("small", song.artist));
-        row.append(
-          el("span", String(index + 1), { className: "ranking-number" }),
-          identity,
-          scoreNode(score, "score-inline"),
-        );
-        const item = el("li");
-        item.append(row);
-        return item;
-      }),
+      ...value.rows.map(({ song, score }, index) =>
+        rankedSong(index + 1, song, scoreNode(score, "score-inline"), () =>
+          onSong(song.id),
+        ),
+      ),
     );
   };
   const box = section(heading, display);
+  box.className = "rating-panel";
   if (rate.points.length) box.append(singingRateTrend(rate.points, show));
   else show(rate);
   box.append(songs);
@@ -134,6 +149,7 @@ export function mountStatistics(
   { onSong, onReview, onAdd, onScoreBinWidthChange, onError, preferences = {} },
 ) {
   let { scoreBinWidth } = personalPreferences(data.settings);
+  const songsById = new Map(data.songs.map((song) => [song.id, song]));
   const category = el("select", null, { id: "data-category" });
   for (const [value, label] of selectableCategoryFilters(
     data.settings,
@@ -141,10 +157,16 @@ export function mountStatistics(
     preferences.category,
   ))
     category.append(el("option", label, { value }));
-  category.value = preferences.category || "all";
+  category.value = data.performances.length
+    ? preferences.category || "all"
+    : "all";
   const filter = el("div", null, { className: "quick-filter" });
-  filter.append(el("label", "カテゴリ", { htmlFor: category.id }), category);
+  filter.append(
+    el("label", "集計カテゴリ", { htmlFor: category.id }),
+    category,
+  );
   const content = el("div", null, { className: "statistics-content" });
+  filter.hidden = !data.performances.length;
   parent.append(singingRateSummary(data, onSong), filter, content);
   function table(title, rows, heading = "項目") {
     const wrapper = fold(title);
@@ -187,8 +209,20 @@ export function mountStatistics(
     const stats = statsFor(scoreBinWidth);
     if (!stats.count) {
       content.append(
-        el("p", "表示できる記録がありません。", { className: "empty" }),
-        button("記録を追加", onAdd, "primary"),
+        el(
+          "p",
+          category.value === "all"
+            ? "まだ記録がありません。"
+            : "このカテゴリに記録はありません。",
+          { className: "empty" },
+        ),
+        category.value === "all"
+          ? button("記録を追加", onAdd, "primary")
+          : button("すべて表示", () => {
+              category.value = preferences.category = "all";
+              draw();
+              category.focus({ preventScroll: true });
+            }),
       );
       return;
     }
@@ -210,51 +244,41 @@ export function mountStatistics(
       grid.append(section(el("h2", label), count));
     }
     content.append(grid);
+    if (stats.pending)
+      content.append(
+        button(`未確認の記録 ${stats.pending}件`, onReview, "text-button"),
+      );
+    const rankings = fold("ベスト・ワースト");
+    rankings.classList.add("score-ranking");
     for (const [title, rows] of [
       ["ベスト3", stats.rankings.top],
       ["ワースト3", stats.rankings.worst],
     ]) {
-      const box = section(el("h2", title));
-      box.className = "score-ranking";
+      if (!rows.length) continue;
+      rankings.append(el("h3", title));
       const list = el("ol");
       for (const record of rows) {
-        const song = data.songs.find((song) => song.id === record.songId);
-        const row = song
-          ? button("", () => onSong(song.id), "ranking-row")
-          : el("div", null, { className: "ranking-row" });
-        const identity = el("span", null, { className: "song-identity" });
-        identity.append(
-          el("strong", song?.title || record.titleCandidate || "曲名なし"),
-          el(
-            "small",
-            song?.artist || record.artistCandidate || "アーティスト不明",
-          ),
-        );
+        const song = songsById.get(record.songId);
         const value = el("span", null, { className: "ranking-value" });
         value.append(
           scoreNode(record.scoreMilli / 1000),
           el("small", date(record.sungDate)),
         );
-        row.append(
-          el("span", String(record.rank), { className: "ranking-number" }),
-          identity,
-          value,
+        list.append(
+          rankedSong(
+            record.rank,
+            song || {
+              title: record.titleCandidate || "曲名なし",
+              artist: record.artistCandidate || "アーティスト不明",
+            },
+            value,
+            song && (() => onSong(song.id)),
+          ),
         );
-        const item = el("li");
-        item.append(row);
-        list.append(item);
       }
-      if (!rows.length)
-        box.append(
-          el("p", "表示できる点数がありません。", { className: "muted" }),
-        );
-      else box.append(list);
-      content.append(box);
+      rankings.append(list);
     }
-    if (stats.pending)
-      content.append(
-        button(`未確認の記録 ${stats.pending}件`, onReview, "text-button"),
-      );
+    if (stats.rankings.top.length) content.append(rankings);
     const chartFold = (title, key) => {
       const box = fold(title);
       box.open = preferences.charts?.[key] ?? key === "score";
@@ -340,20 +364,16 @@ export function mountStatistics(
       sort.append(el("option", label, { value }));
     sort.value = preferences.sort || "count";
     const list = el("div", null, { className: "song-data-list" });
+    const songRows = stats.songs.map((song) => ({
+      ...song,
+      queryKey: searchKey(song.title + " " + song.artist),
+    }));
     songs.append(search, sort, list);
     function paint() {
       list.replaceChildren();
-      const query = search.value
-        .normalize("NFKC")
-        .toLocaleLowerCase("ja")
-        .trim();
-      const items = stats.songs
-        .filter((song) =>
-          (song.title + " " + song.artist)
-            .normalize("NFKC")
-            .toLocaleLowerCase("ja")
-            .includes(query),
-        )
+      const query = searchKey(search.value);
+      const items = songRows
+        .filter((song) => song.queryKey.includes(query))
         .sort(
           (a, b) =>
             (sort.value === "title"
@@ -367,15 +387,10 @@ export function mountStatistics(
         const row = button("", () => onSong(song.id), "song-data-row");
         row.dataset.songDataId = song.id;
         const title = el("span", null, { className: "song-data-title" });
-        const identity = el("span", null, { className: "song-identity" });
-        identity.append(
-          el("span", categoryLabel(song.category), {
-            className: "category category-" + (song.category || "none"),
-          }),
-          el("strong", song.title),
-          el("small", song.artist),
+        title.append(
+          songIdentity(song, { showCategory: true }),
+          el("small", `${song.count}回`),
         );
-        title.append(identity, el("small", `${song.count}回`));
         const values = el("span", null, { className: "song-data-values" });
         for (const [label, value] of [
           ["平均", song.mean],

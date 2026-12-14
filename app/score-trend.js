@@ -56,7 +56,10 @@ export function trendScale(points) {
 
 export function singingRateTrend(points, onSelect) {
   const box = el("div", null, { className: "rating-trend" });
-  box.append(el("h3", "歌唱レートの推移"));
+  const title = el("div", null, { className: "rating-trend-title" });
+  title.append(el("h3", "歌唱レートの推移"));
+  if (points.length > 1) title.append(el("small", "タップで日付を選択"));
+  box.append(title);
   const first = points[0].visit,
     last = points.at(-1).visit;
   const { min, max, ticks } = trendScale(
