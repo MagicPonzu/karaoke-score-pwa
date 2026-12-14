@@ -86,7 +86,13 @@ function singingRateSummary(data, onSong) {
   });
   const { previousWeight } = personalPreferences(data.settings);
   const heading = el("div", null, { className: "rating-heading" });
-  heading.append(el("h2", "歌唱レート"), singingRateHelp(previousWeight));
+  heading.append(
+    el("h2", "歌唱レート"),
+    el("small", "最近歌った曲の上位20曲平均", {
+      className: "rating-explainer",
+    }),
+    singingRateHelp(previousWeight),
+  );
   const display = el("div", null, { role: "status" });
   const show = (value) => {
     const line = rateValue(value);
@@ -99,7 +105,7 @@ function singingRateSummary(data, onSong) {
   else show(rate);
   if (rate.rows.length) {
     const label = rate.score === null ? "対象曲" : "採用曲";
-    const songs = fold(`現在の${label}（${rate.count}曲）`);
+    const songs = fold(label);
     const list = el("ol", null, { className: "rating-songs" });
     for (const [index, { song, score }] of rate.rows.entries()) {
       const row = button("", () => onSong(song.id), "ranking-row");

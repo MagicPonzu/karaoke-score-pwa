@@ -1138,19 +1138,21 @@ input[type="date"]::-webkit-date-and-time-value {
 .trend-score {
   font-size: 1.5rem;
 }
-.rating-heading,
 .rating-value {
   display: flex;
   align-items: baseline;
   gap: 0.75rem;
 }
-.rating-heading h2 {
-  flex: none;
-}
 .rating-heading {
   position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  justify-content: space-between;
+  column-gap: 0.5rem;
+}
+.rating-explainer {
+  color: var(--sub);
+  font-size: 0.7rem;
 }
 .rating-value {
   flex-wrap: wrap;
