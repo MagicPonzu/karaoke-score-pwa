@@ -54,7 +54,7 @@ export function trendScale(points) {
   };
 }
 
-export function singingRateTrend(points) {
+export function singingRateTrend(points, onSelect) {
   const box = el("div", null, { className: "rating-trend" });
   box.append(el("h3", "歌唱レートの推移"));
   const first = points[0].visit,
@@ -76,8 +76,7 @@ export function singingRateTrend(points) {
   const chart = svgNode("svg", {
     viewBox: "0 0 360 145",
     class: "trend-svg",
-    role: "img",
-    "aria-label": "カラオケの回数ごとの歌唱レート。各回は等間隔です。",
+    "aria-hidden": "true",
   });
   for (const tick of ticks) {
     chart.append(
@@ -117,15 +116,17 @@ export function singingRateTrend(points) {
       );
   }
   chart.append(svgNode("path", { d: line.join(" "), class: "trend-line" }));
-  const tickCount = Math.min(5, points.length);
-  const visits =
-    first === last
-      ? [first]
-      : Array.from(
-          { length: tickCount },
-          (_, i) => first + Math.round((i * (last - first)) / (tickCount - 1)),
+  const multipleYears =
+    points[0].date.slice(0, 4) !== points.at(-1).date.slice(0, 4);
+  const tickCount = Math.min(multipleYears ? 4 : 5, points.length);
+  const indices =
+    tickCount === 1
+      ? [0]
+      : Array.from({ length: tickCount }, (_, i) =>
+          Math.round((i * (points.length - 1)) / (tickCount - 1)),
         );
-  for (const visit of visits) {
+  for (const i of indices) {
+    const { visit, date } = points[i];
     chart.append(
       svgNode(
         "text",
@@ -140,44 +141,67 @@ export function singingRateTrend(points) {
                 : "middle",
           class: "histogram-tick",
         },
-        `${visit}回目`,
+        date.slice(multipleYears ? 2 : 5).replaceAll("-", "/"),
       ),
     );
   }
-  const mark = svgNode("circle", { r: 4, class: "trend-point is-selected" });
-  chart.append(mark);
-  const caption = el("p", null, { className: "trend-caption", role: "status" });
-  const select = el("select", null, { id: "rating-date" });
-  points.forEach(({ date, visit }, i) => {
-    select.append(
-      el("option", `${visit}回目 · ${date.replaceAll("-", "/")}`, {
-        value: String(i),
-      }),
-    );
+  const guide = svgNode("line", {
+    y1: top,
+    y2: bottom,
+    class: "rating-trend-guide",
   });
-  const show = (i) => {
-    const { date, visit, score, count } = points[i];
+  const mark = svgNode("circle", { r: 4, class: "trend-point is-selected" });
+  chart.append(guide, mark);
+  const control = el("div", null, {
+    className: "rating-trend-control",
+    tabIndex: 0,
+  });
+  control.setAttribute("role", "slider");
+  control.setAttribute("aria-label", "歌唱レートを見る日付");
+  control.setAttribute("aria-valuemin", String(first));
+  control.setAttribute("aria-valuemax", String(last));
+  const latest = points.length - 1;
+  let active = latest;
+  const show = (index) => {
+    active = Math.max(0, Math.min(latest, index));
+    const point = points[active];
+    const { date, visit, score, count } = point;
+    const center = x(visit);
+    guide.setAttribute("x1", center);
+    guide.setAttribute("x2", center);
     mark.setAttribute("visibility", score === null ? "hidden" : "visible");
     if (score !== null) {
-      mark.setAttribute("cx", x(visit));
+      mark.setAttribute("cx", center);
       mark.setAttribute("cy", y(score));
     }
-    caption.replaceChildren(
-      el("span", `${visit}回目 · ${date.replaceAll("-", "/")}`),
-      score === null
-        ? el("span", `対象 ${count}曲・算出なし`)
-        : scoreNode(score),
+    control.setAttribute("aria-valuenow", String(visit));
+    control.setAttribute(
+      "aria-valuetext",
+      `${date.replaceAll("-", "/")}、${score === null ? `対象${count}曲` : `${score.toFixed(3)}点`}`,
     );
-    select.value = String(i);
+    onSelect(point);
   };
-  select.onchange = () => show(Number(select.value));
-  box.append(chart, caption);
-  if (points.length > 1) {
-    const controls = el("div", null, { className: "quick-filter" });
-    controls.append(el("label", "回数", { htmlFor: select.id }), select);
-    box.append(controls);
-  }
-  show(points.length - 1);
+  chart.addEventListener("click", (event) => {
+    const bounds = chart.getBoundingClientRect();
+    if (!bounds.width) return;
+    const position = ((event.clientX - bounds.left) / bounds.width) * 360;
+    show(Math.round(((position - left) / (right - left)) * latest));
+  });
+  control.addEventListener("keydown", (event) => {
+    let index;
+    if (event.key === "ArrowRight" || event.key === "ArrowUp")
+      index = active + 1;
+    else if (event.key === "ArrowLeft" || event.key === "ArrowDown")
+      index = active - 1;
+    else if (event.key === "Home") index = 0;
+    else if (event.key === "End") index = latest;
+    else return;
+    event.preventDefault();
+    show(index);
+  });
+  control.append(chart);
+  box.append(control);
+  show(latest);
   return box;
 }
 

@@ -5,7 +5,6 @@ import {
   singingRate,
   singingRateLimit,
   singingRateVisits,
-  singingRateWeight,
   statistics,
 } from "./statistics.js";
 import { singingRateTrend } from "./score-trend.js";
@@ -56,18 +55,19 @@ export function singingRateResult(rate, before = undefined) {
   return section(el("h2", "歌唱レート"), value);
 }
 
-function singingRateHelp() {
+function singingRateHelp(previousWeight) {
   const help = el("div", null, { className: "rating-help" });
   const bubble = el(
     "p",
-    `採点記録がある日を1回と数え、直近${singingRateVisits}回で歌った曲のうち、別々の2日以上に記録がある曲が対象です。各曲の加重平均（最新100%、1回前${singingRateWeight}%）が高い${singingRateLimit}曲を平均します。`,
+    `直近${singingRateVisits}回（1日1回）で歌い、別の日にも歌った曲が対象です。加重平均の上位${singingRateLimit}曲を平均します。重みは設定と共通（1回前${previousWeight}%）。`,
     { id: "rating-help-text", className: "rating-bubble", hidden: true },
   );
   const setOpen = (open) => {
     bubble.hidden = !open;
     question.setAttribute("aria-expanded", String(open));
   };
-  const question = button("？", () => setOpen(bubble.hidden));
+  const question = button("", () => setOpen(bubble.hidden));
+  question.append(el("span", "?", { className: "rating-help-icon" }));
   question.setAttribute("aria-label", "歌唱レートの算出方法");
   question.setAttribute("aria-controls", bubble.id);
   setOpen(false);
@@ -80,14 +80,26 @@ function singingRateHelp() {
 }
 
 function singingRateSummary(data, onSong) {
-  const rate = singingRate(data.songs, data.performances, { history: true });
+  const rate = singingRate(data.songs, data.performances, {
+    history: true,
+    settings: data.settings,
+  });
+  const { previousWeight } = personalPreferences(data.settings);
   const heading = el("div", null, { className: "rating-heading" });
-  heading.append(el("h2", "歌唱レート"), singingRateHelp());
-  const box = section(heading, rateValue(rate));
-  if (rate.points.length) box.append(singingRateTrend(rate.points));
+  heading.append(el("h2", "歌唱レート"), singingRateHelp(previousWeight));
+  const display = el("div", null, { role: "status" });
+  const show = (value) => {
+    const line = rateValue(value);
+    if (value.date)
+      line.append(el("span", date(value.date), { className: "muted" }));
+    display.replaceChildren(line);
+  };
+  const box = section(heading, display);
+  if (rate.points.length) box.append(singingRateTrend(rate.points, show));
+  else show(rate);
   if (rate.rows.length) {
     const label = rate.score === null ? "対象曲" : "採用曲";
-    const songs = fold(`${label}を見る（${rate.count}曲）`);
+    const songs = fold(`現在の${label}（${rate.count}曲）`);
     const list = el("ol", null, { className: "rating-songs" });
     for (const [index, { song, score }] of rate.rows.entries()) {
       const row = button("", () => onSong(song.id), "ranking-row");

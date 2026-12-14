@@ -1,6 +1,6 @@
 import { addWeightedScore, validDate } from "./domain.js";
 import { categoryOptions, categoryMatches } from "./categories.js";
-import { preferenceDefaults } from "./preferences.js";
+import { preferences } from "./preferences.js";
 
 const isScored = (p) =>
   p.status === "confirmed" &&
@@ -10,7 +10,6 @@ const isScored = (p) =>
 
 export const singingRateLimit = 20;
 export const singingRateVisits = 5;
-export const singingRateWeight = preferenceDefaults.previousWeight;
 
 function rateOf(rows, visit) {
   const ranked = [...rows.values()]
@@ -29,7 +28,11 @@ function rateOf(rows, visit) {
   };
 }
 
-export function singingRate(songs, performances, { history = false } = {}) {
+export function singingRate(
+  songs,
+  performances,
+  { history = false, settings } = {},
+) {
   const byId = new Map(songs.map((song) => [song.id, song]));
   const records = performances
     .filter((p) => byId.has(p.songId) && isScored(p) && validDate(p.sungDate))
@@ -41,7 +44,7 @@ export function singingRate(songs, performances, { history = false } = {}) {
     );
   const rows = new Map();
   const points = [];
-  const decay = singingRateWeight / 100;
+  const decay = preferences(settings).previousWeight / 100;
   let visit = 0;
   let visitDate;
   for (const [index, record] of records.entries()) {

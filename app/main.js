@@ -898,7 +898,9 @@ function resultView(
   root.append(actions);
   root.append(
     singingRateResult(
-      singingRate(state.songs, state.performances),
+      singingRate(state.songs, state.performances, {
+        settings: state.settings,
+      }),
       previousRate,
     ),
   );
@@ -1160,7 +1162,9 @@ function edit(id, origin = null, suggestedSong = null, draft = null) {
       });
       const previousRate =
         draft || !p
-          ? singingRate(state.songs, state.performances).score
+          ? singingRate(state.songs, state.performances, {
+              settings: state.settings,
+            }).score
           : undefined;
       await commit(saved.data);
       if (draft || !p) analytics.recordAdded();
