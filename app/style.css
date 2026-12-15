@@ -1402,7 +1402,16 @@ details.settings-group[open] {
   scroll-margin-top: 1rem;
 }
 .daily-swipe {
+  position: relative;
+  overflow: hidden;
   touch-action: pan-y pinch-zoom;
+}
+.daily-day {
+  display: flow-root;
+}
+.daily-preview {
+  position: absolute;
+  inset: 0 0 auto;
 }
 .suggestion-heading {
   margin-block: 0 0.25rem;

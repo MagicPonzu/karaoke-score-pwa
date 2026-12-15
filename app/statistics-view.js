@@ -162,8 +162,9 @@ function dailyRecords(data, preferences, songsById, onDayRecord) {
     : days[0].date;
   const summary = el("div", null, { className: "daily-swipe" });
   const announcement = el("span", "", { className: "sr-only", role: "status" });
-  const draw = () => {
-    const day = days[picker.selectedIndex];
+  const panelFor = (index) => {
+    const day = days[index];
+    const panel = el("div", null, { className: "daily-day" });
     const totals = el(
       "p",
       day.songCount + "曲・" + day.records.length + "回　平均 ",
@@ -189,7 +190,25 @@ function dailyRecords(data, preferences, songsById, onDayRecord) {
       item.append(row);
       list.append(item);
     }
-    summary.replaceChildren(totals, list);
+    panel.append(totals, list);
+    return panel;
+  };
+  let current;
+  let preview;
+  let previewIndex;
+  let animations = [];
+  const resetSwipe = () => {
+    for (const animation of animations) animation.cancel();
+    animations = [];
+    if (current) current.style.transform = "";
+    preview?.remove();
+    preview = null;
+    previewIndex = null;
+  };
+  const draw = () => {
+    resetSwipe();
+    current = panelFor(picker.selectedIndex);
+    summary.replaceChildren(current);
   };
   picker.onchange = () => {
     preferences.day = picker.value;
@@ -198,29 +217,105 @@ function dailyRecords(data, preferences, songsById, onDayRecord) {
   box.ontoggle = () => {
     preferences.day = box.open ? picker.value : "";
   };
+  const translate = (distance) => "translateX(" + distance + "px)";
+  const placePreview = (index) => {
+    if (index === previewIndex) return;
+    preview?.remove();
+    preview = days[index] ? panelFor(index) : null;
+    previewIndex = index;
+    if (preview) {
+      preview.classList.add("daily-preview");
+      preview.inert = true;
+      summary.append(preview);
+    }
+  };
   let touchStart;
   let swiped = false;
   summary.onpointerdown = (event) => {
-    if (!event.isPrimary) return;
+    if (!event.isPrimary || animations.length) return;
     swiped = false;
     if (event.pointerType === "touch")
-      touchStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      touchStart = {
+        id: event.pointerId,
+        x: event.clientX,
+        y: event.clientY,
+        width: summary.clientWidth,
+      };
   };
-  summary.onpointercancel = () => {
+  summary.onpointercancel = (event) => {
+    if (touchStart?.id !== event.pointerId) return;
     touchStart = null;
+    resetSwipe();
   };
-  summary.onpointerup = (event) => {
+  summary.onpointermove = (event) => {
     if (touchStart?.id !== event.pointerId) return;
     const dx = event.clientX - touchStart.x;
     const dy = event.clientY - touchStart.y;
+    if (!swiped) {
+      if (Math.abs(dy) >= 8 && Math.abs(dy) > Math.abs(dx)) {
+        touchStart = null;
+        return;
+      }
+      if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+      swiped = true;
+    }
+    const direction = dx > 0 ? -1 : 1;
+    placePreview(picker.selectedIndex + direction);
+    const width = touchStart.width;
+    const distance = preview
+      ? Math.max(-width, Math.min(width, dx))
+      : Math.max(-30, Math.min(30, dx * 0.24));
+    current.style.transform = translate(distance);
+    if (preview)
+      preview.style.transform = translate(direction * width + distance);
+  };
+  summary.onpointerup = (event) => {
+    if (touchStart?.id !== event.pointerId) return;
+    const { x, width } = touchStart;
     touchStart = null;
-    if (Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
-    swiped = true;
-    const index = picker.selectedIndex + (dx < 0 ? 1 : -1);
-    if (index < 0 || index >= days.length) return;
-    picker.selectedIndex = index;
-    picker.onchange();
-    announcement.textContent = date(picker.value);
+    if (!swiped) return;
+    const dx = event.clientX - x;
+    const direction = dx > 0 ? -1 : 1;
+    const advance =
+      preview &&
+      previewIndex === picker.selectedIndex + direction &&
+      Math.abs(dx) >= Math.max(45, width * 0.18);
+    const settle = () => {
+      if (advance) {
+        picker.selectedIndex = previewIndex;
+        picker.onchange();
+        announcement.textContent = date(picker.value);
+      } else resetSwipe();
+    };
+    if (
+      !current.animate ||
+      globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ) {
+      settle();
+      return;
+    }
+    const timing = { duration: 180, easing: "ease-out", fill: "forwards" };
+    const motion = current.animate(
+      [
+        { transform: current.style.transform },
+        { transform: translate(advance ? -direction * width : 0) },
+      ],
+      timing,
+    );
+    animations.push(motion);
+    motion.onfinish = settle;
+    if (preview) {
+      const side = previewIndex - picker.selectedIndex;
+      animations.push(
+        preview.animate(
+          [
+            { transform: preview.style.transform },
+            { transform: translate(advance ? 0 : side * width) },
+          ],
+          timing,
+        ),
+      );
+    }
   };
   summary.addEventListener(
     "click",
