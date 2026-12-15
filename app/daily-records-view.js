@@ -238,8 +238,8 @@ export function mountDailyRecords(
   listHeader.append(el("h2", "歌った曲"), count);
   const dateSwipe = el("div");
   dateSwipe.dataset.dateSwipe = "";
-  dateSwipe.append(plot.element, listHeader, summary);
-  box.append(totals, controls, dateSwipe);
+  dateSwipe.append(listHeader, summary);
+  box.append(totals, controls, plot.element, dateSwipe);
   choose(indexByDate.get(selectedDate) ?? 0);
   parent.append(box);
 }

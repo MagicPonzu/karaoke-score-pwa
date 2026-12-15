@@ -47,11 +47,20 @@ function createStage(bounds, current) {
   let offset = 0;
   let animations = [];
 
+  function backFrame(distance) {
+    if (parallel)
+      return { transform: translate(distance - direction * bounds.width) };
+    const remaining = 1 - distance / bounds.width;
+    return {
+      transform: translate((-bounds.width * remaining) / 3),
+      filter: "brightness(" + (1 - remaining * 0.08) + ")",
+    };
+  }
+
   function position(distance) {
     offset = distance;
     front.style.transform = translate(distance);
-    if (behind && parallel)
-      behind.style.transform = translate(distance - direction * bounds.width);
+    if (behind) Object.assign(behind.style, backFrame(distance));
   }
 
   return {
@@ -79,16 +88,9 @@ function createStage(bounds, current) {
           timing,
         ),
       ];
-      if (behind && parallel) {
-        const side = direction * bounds.width;
+      if (behind) {
         animations.push(
-          behind.animate(
-            [
-              { transform: translate(offset - side) },
-              { transform: translate(end - side) },
-            ],
-            timing,
-          ),
+          behind.animate([backFrame(offset), backFrame(end)], timing),
         );
       }
       await Promise.allSettled(
@@ -120,6 +122,20 @@ export function mountPageSwipe(page, destination, onError) {
     gesture = null;
     await activeStage?.settle(false);
     if (stage === activeStage) reset();
+  }
+
+  function open(backdrop) {
+    if (
+      reducedMotion() ||
+      !backdrop ||
+      !["detail", "day-edit"].includes(page.dataset.swipe)
+    )
+      return;
+    reset();
+    const bounds = page.getBoundingClientRect();
+    stage = createStage(bounds, captureSwipePage(page));
+    stage.draw(bounds.width, 1, { stacked: true, preview: () => backdrop });
+    void snapBack();
   }
 
   function draw(event) {
@@ -218,5 +234,5 @@ export function mountPageSwipe(page, destination, onError) {
     },
     { capture: true },
   );
-  return reset;
+  return { reset, open };
 }

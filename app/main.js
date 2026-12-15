@@ -85,7 +85,7 @@ let state,
   categoryFilter = "all",
   songOrigin = "songs",
   resultReturn = null,
-  songBackdrop = null,
+  returnBackdrop = null,
   searchTerm = "",
   listOptionsOpen = false,
   lastExport = null,
@@ -237,7 +237,7 @@ async function navigate(next, beforeRender) {
   tab = next;
   songOrigin = next === "data" ? "data" : "songs";
   resultReturn = null;
-  songBackdrop = null;
+  returnBackdrop = null;
   render();
   return true;
 }
@@ -258,21 +258,26 @@ function previewTab(name, top) {
   tabView(name)({ target });
   return captureSwipePage(target, top);
 }
-const resetPageSwipe = mountPageSwipe(
+const { reset: resetPageSwipe, open: animatePageOpening } = mountPageSwipe(
   root,
   (direction) => {
     if (!direction) return null;
-    if (root.dataset.swipe === "detail")
-      return direction > 0
-        ? {
-            stacked: true,
-            preview: (top) =>
-              songBackdrop ??
-              previewTab(songOrigin === "data" ? "data" : "songs", top),
-            go: returnFromSong,
-          }
-        : null;
-    if (root.dataset.swipe !== "tab") return null;
+    const swipe = root.dataset.swipe;
+    if (swipe === "detail" || swipe === "day-edit") {
+      if (direction < 0) return null;
+      const fromDaily = swipe === "day-edit";
+      const origin = fromDaily
+        ? "daily"
+        : songOrigin === "data"
+          ? "data"
+          : "songs";
+      return {
+        stacked: true,
+        preview: (top) => returnBackdrop ?? previewTab(origin, top),
+        go: fromDaily ? returnFromDailyEdit : returnFromSong,
+      };
+    }
+    if (swipe !== "tab") return null;
     const next = tabs[tabs.indexOf(tab) - direction];
     return next
       ? {
@@ -304,7 +309,7 @@ function backToSongs() {
   songs({ restore: true });
 }
 function openSong(id, origin = "songs") {
-  songBackdrop = captureSwipePage(root);
+  returnBackdrop = captureSwipePage(root);
   songOrigin = origin;
   resultReturn = null;
   if (origin === "data") {
@@ -316,18 +321,25 @@ function openSong(id, origin = "songs") {
     listFocusId = id;
   }
   details(id);
+  animatePageOpening(returnBackdrop);
 }
-async function returnFromSong(beforeRender) {
+async function leaveForReturn(beforeRender) {
   const screen = root.firstElementChild;
   if (!(await leave())) return false;
-  if (beforeRender) {
-    await beforeRender();
-    if (screen !== root.firstElementChild) return false;
-  }
-  songBackdrop = null;
+  if (beforeRender) await beforeRender();
+  return screen === root.firstElementChild;
+}
+async function returnFromSong(beforeRender) {
+  if (!(await leaveForReturn(beforeRender))) return false;
+  returnBackdrop = null;
   if (songOrigin === "data") dataView({ restore: true });
   else if (songOrigin === "result") resultReturn();
   else backToSongs();
+  return true;
+}
+async function returnFromDailyEdit(beforeRender) {
+  if (!(await leaveForReturn(beforeRender))) return false;
+  showEditOrigin();
   return true;
 }
 async function changeListPreference(values) {
@@ -352,8 +364,10 @@ function showEditOrigin() {
     resultView(state.performances.find((p) => p.id === origin.id));
   else if (origin?.kind === "review") review();
   else if (origin?.kind === "import") importView();
-  else if (origin?.kind === "day") dailyView({ restore: true });
-  else backToSongs();
+  else if (origin?.kind === "day") {
+    returnBackdrop = null;
+    dailyView({ restore: true });
+  } else backToSongs();
 }
 
 for (const b of navButtons)
@@ -524,9 +538,11 @@ function dailyView({ restore = false, target = root } = {}) {
       if (target === root) dailyDate = date;
     },
     onRecord: (id) => {
+      returnBackdrop = captureSwipePage(root);
       dailyScroll = window.scrollY;
       dailyFocusId = id;
       edit(id, { kind: "day", id });
+      animatePageOpening(returnBackdrop);
     },
     onAdd: () => navigate("import").catch((error) => say(error.message)),
   });
@@ -966,8 +982,8 @@ function resultView(
   const openResultSong = async (id) => {
     if (!(await leave())) return;
     const scroll = window.scrollY;
-    songBackdrop = captureSwipePage(root);
-    songBackdrop.content
+    returnBackdrop = captureSwipePage(root);
+    returnBackdrop.content
       .querySelectorAll("img.preview")
       .forEach((image) => image.remove());
     songOrigin = "result";
@@ -976,6 +992,7 @@ function resultView(
       window.scrollTo(0, scroll);
     };
     details(id);
+    animatePageOpening(returnBackdrop);
   };
   const card = section(
     el("h2", p.titleCandidate || "曲名なし"),
@@ -1157,9 +1174,11 @@ function edit(
   const p = draft
     ? saveRecord(draft, state).record
     : state.performances.find((p) => p.id === id);
+  const fromDaily =
+    target === root && editOrigin?.kind === "day" && p && !draft;
   heading(draft ? "読み取り内容の確認" : p ? "記録の編集" : "記録の追加", {
     target,
-    swipe,
+    swipe: fromDaily ? "day-edit" : swipe,
   });
   if (suggestedSong) {
     dirty = true;
@@ -1380,6 +1399,7 @@ function edit(
   );
   form.append(memoFields);
   const cancel = button("キャンセル", async () => {
+    if (fromDaily) return returnFromDailyEdit();
     if (saving) return;
     if (draft) {
       dirty = false;
