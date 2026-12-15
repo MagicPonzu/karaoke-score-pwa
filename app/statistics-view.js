@@ -165,10 +165,7 @@ function dailyRecords(data, preferences, songsById, onDayRecord) {
   const panelFor = (index) => {
     const day = days[index];
     const panel = el("div", null, { className: "daily-day" });
-    const totals = el(
-      "p",
-      day.songCount + "曲・" + day.records.length + "回　平均 ",
-    );
+    const totals = el("p", day.songCount + "曲　平均 ");
     totals.append(scoreNode(day.mean, "score-inline"));
     const list = el("ul", null, { className: "rating-songs" });
     for (const record of day.records) {
@@ -260,7 +257,7 @@ function dailyRecords(data, preferences, songsById, onDayRecord) {
       swiped = true;
     }
     const direction = dx > 0 ? -1 : 1;
-    placePreview(picker.selectedIndex + direction);
+    placePreview(picker.selectedIndex - direction);
     const width = touchStart.width;
     const distance = preview
       ? Math.max(-width, Math.min(width, dx))
@@ -278,7 +275,7 @@ function dailyRecords(data, preferences, songsById, onDayRecord) {
     const direction = dx > 0 ? -1 : 1;
     const advance =
       preview &&
-      previewIndex === picker.selectedIndex + direction &&
+      previewIndex === picker.selectedIndex - direction &&
       Math.abs(dx) >= Math.max(45, width * 0.18);
     const settle = () => {
       if (advance) {
@@ -305,7 +302,7 @@ function dailyRecords(data, preferences, songsById, onDayRecord) {
     animations.push(motion);
     motion.onfinish = settle;
     if (preview) {
-      const side = previewIndex - picker.selectedIndex;
+      const side = picker.selectedIndex - previewIndex;
       animations.push(
         preview.animate(
           [

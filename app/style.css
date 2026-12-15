@@ -1426,6 +1426,12 @@ details.settings-group[open] {
   gap: 0.75rem;
   text-align: left;
 }
+.daily-row .score.score-inline {
+  flex-shrink: 0;
+  font-size: 2em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .suggestion-detail {
   display: grid;
   text-align: end;
