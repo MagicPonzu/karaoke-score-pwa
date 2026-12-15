@@ -6,6 +6,8 @@ const translate = (distance) => "translateX(" + distance + "px)";
 
 export const swipeEasing = "cubic-bezier(0.14, 0.62, 0.28, 1)";
 export const swipeDuration = 115;
+const returnEasing = "cubic-bezier(0.11, 0.62, 0.29, 1)";
+const returnDuration = 125;
 
 export function shouldAdvanceSwipe(distance, width, elapsed) {
   const travel = Math.abs(distance);
@@ -24,6 +26,10 @@ export function captureSwipePage(page, top = page.getBoundingClientRect().top) {
     content.querySelectorAll("select").forEach((select, i) => {
       select.selectedIndex = selects[i].selectedIndex;
     });
+    for (const button of content.querySelectorAll(
+      "button[data-action-pending]",
+    ))
+      button.disabled = false;
   }
   content.removeAttribute("id");
   for (const node of content.querySelectorAll("[id]"))
@@ -88,16 +94,18 @@ function createStage(bounds, current) {
       }
       position(distance);
     },
-    async settle(
-      advance,
-      duration = advance && behind && !parallel ? 75 : swipeDuration,
-    ) {
+    async settle(advance, duration) {
       const end = advance ? direction * bounds.width : 0;
       if (offset === end || reducedMotion()) {
         position(end);
         return;
       }
-      const timing = { duration, easing: swipeEasing, fill: "forwards" };
+      const returning = advance && behind && !parallel;
+      const timing = {
+        duration: duration ?? (returning ? returnDuration : swipeDuration),
+        easing: returning ? returnEasing : swipeEasing,
+        fill: "forwards",
+      };
       animations = [
         front.animate(
           [{ transform: translate(offset) }, { transform: translate(end) }],
@@ -124,6 +132,7 @@ function createStage(bounds, current) {
 export function mountPageSwipe(page, destination, onError) {
   let gesture;
   let stage;
+  let handoffStage;
   let pending = false;
   let suppressClickUntil = 0;
 
@@ -131,6 +140,15 @@ export function mountPageSwipe(page, destination, onError) {
     gesture = null;
     stage?.remove();
     stage = null;
+    handoffStage = null;
+  }
+
+  function resetForRender() {
+    if (handoffStage && stage === handoffStage) {
+      handoffStage = null;
+      return;
+    }
+    reset();
   }
 
   async function snapBack(duration) {
@@ -228,7 +246,20 @@ export function mountPageSwipe(page, destination, onError) {
       if (route) {
         draw(event);
         gesture = null;
-        if (await route.go(() => stage?.settle(true))) return;
+        const activeStage = stage;
+        if (route.stacked && activeStage) {
+          // Restore the real page behind the snapshot before the animation ends.
+          const restored = await route.go(() => {
+            if (stage === activeStage) handoffStage = activeStage;
+          });
+          if (restored) {
+            if (stage === activeStage) {
+              await activeStage.settle(true);
+              if (stage === activeStage) reset();
+            }
+            return;
+          }
+        } else if (await route.go(() => stage?.settle(true))) return;
       }
       await snapBack();
     } catch (error) {
@@ -251,5 +282,5 @@ export function mountPageSwipe(page, destination, onError) {
     },
     { capture: true },
   );
-  return { reset, open };
+  return { reset: resetForRender, open };
 }

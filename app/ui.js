@@ -13,11 +13,13 @@ export function button(text, action, className = "", onError = () => {}) {
   node.onclick = async () => {
     if (node.disabled) return;
     node.disabled = true;
+    node.setAttribute("data-action-pending", "");
     try {
       await action();
     } catch (error) {
       onError(error);
     } finally {
+      node.removeAttribute("data-action-pending");
       node.disabled = false;
     }
   };
