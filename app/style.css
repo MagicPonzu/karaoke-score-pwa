@@ -1369,6 +1369,21 @@ input[type="date"]::-webkit-date-and-time-value {
 .rating-songs li + li {
   border-top: 1px solid var(--line);
 }
+.rating-song-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+@media (max-width: 560px) {
+  .rating-song-columns .ranking-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.2rem 0.3rem;
+  }
+  .rating-song-columns .score-inline {
+    grid-column: 2;
+    justify-self: start;
+  }
+}
 .rating-gain {
   color: var(--red);
 }

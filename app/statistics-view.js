@@ -360,7 +360,7 @@ function singingRateHelp() {
   const help = el("div", null, { className: "rating-help" });
   const bubble = el(
     "p",
-    "全期間と直近5回で歌った曲から、曲一覧と同じ点数で上位10曲ずつを選び、2つの平均を同じ重さで合わせます。別々の2日以上に採点した曲が対象です。",
+    "全期間の上位10曲を先に選び、残りの曲から直近5回の上位10曲を選びます。点数は曲一覧と同じ方法で計算し、2つの平均を同じ重さで合わせます。別々の2日以上に採点した曲が対象です。",
     {
       id: "rating-help-text",
       className: "rating-bubble",
@@ -401,16 +401,19 @@ function singingRateSummary(data, onSong) {
   const display = el("div", null, { role: "status" });
   const songs = fold("採用曲");
   const songLabel = songs.firstElementChild;
+  const columns = el("div", null, { className: "rating-song-columns" });
   const groups = [
     ["allTime", "全期間"],
-    ["recent", "直近5回"],
+    ["recent", "直近"],
   ].map(([key, label]) => {
     const list = el("ol", null, { className: "rating-songs" });
     const group = el("div");
-    group.append(el("h3", label), list);
-    songs.append(group);
-    return { key, group, list };
+    const empty = el("p", "対象曲なし", { className: "muted", hidden: true });
+    group.append(el("h3", label), empty, list);
+    columns.append(group);
+    return { key, empty, list };
   });
+  songs.append(columns);
   const show = (value) => {
     const line = rateValue(value);
     if (value.date)
@@ -418,9 +421,9 @@ function singingRateSummary(data, onSong) {
     display.replaceChildren(line);
     songs.hidden = !value.count;
     songLabel.textContent = value.score === null ? "対象曲" : "採用曲";
-    for (const { key, group, list } of groups) {
+    for (const { key, empty, list } of groups) {
       const rows = value[key];
-      group.hidden = !rows.length;
+      empty.hidden = !!rows.length;
       list.replaceChildren(
         ...rows.map(({ song, score }, index) =>
           rankedSong(index + 1, song, scoreNode(score, "score-inline"), () =>

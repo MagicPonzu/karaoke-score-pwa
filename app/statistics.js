@@ -81,13 +81,15 @@ function categoryRecords(songs, performances, category) {
 
 const recentCutoff = (visit) => visit - recentRateVisits + 1;
 
-function rateGroups(scores, visit, limit = singingRateLimit) {
+function rateGroups(scores, visit) {
   const ranked = scores.sort(byRateScore);
+  const allTime = ranked.slice(0, singingRateLimit);
   return {
-    allTime: ranked.slice(0, limit),
+    allTime,
     recent: ranked
+      .slice(allTime.length)
       .filter((row) => row.lastVisit >= recentCutoff(visit))
-      .slice(0, limit),
+      .slice(0, singingRateLimit),
   };
 }
 
@@ -175,21 +177,23 @@ export function singingRate(
 }
 
 function nextRateSuggestions(rows, scores, visit, visitDate, settings) {
-  // Keep one replacement in each pool in case the candidate is already in it.
-  const nextGroups = rateGroups(scores, visit + 1, singingRateLimit + 1);
-  const baseline = summarizeRate({
-    allTime: nextGroups.allTime.slice(0, singingRateLimit),
-    recent: nextGroups.recent.slice(0, singingRateLimit),
-  });
-  const adoptedAllTime = new Set(baseline.allTime.map(({ song }) => song.id));
-  const adoptedRecent = new Set(baseline.recent.map(({ song }) => song.id));
+  const nextVisit = visit + 1;
+  // One changed score can displace a song from either group. Keep one spare
+  // per pool, including the recent songs that the lifetime group may exclude.
+  const pool = [
+    ...new Set([
+      ...scores.slice(0, singingRateLimit + 1),
+      ...scores
+        .filter((row) => row.lastVisit >= recentCutoff(nextVisit))
+        .slice(0, 2 * singingRateLimit + 1),
+    ]),
+  ];
+  const baseline = summarizeRate(rateGroups(pool, nextVisit));
   const nextDate = new Date(Date.parse(visitDate) + 86400000)
     .toISOString()
     .slice(0, 10);
   const candidates = [];
   for (const row of rows.values()) {
-    if (adoptedAllTime.has(row.song.id) && adoptedRecent.has(row.song.id))
-      continue;
     const singleDay = !row.eligible;
     const points = scoreAccumulator(settings);
     for (const score of row.scores) points.add(score);
@@ -199,15 +203,14 @@ function nextRateSuggestions(rows, scores, visit, visitDate, settings) {
       song: row.song,
       score: points.score,
       lastRecord: { sungDate: nextDate },
+      lastVisit: nextVisit,
     };
-    const withCandidate = (pool) =>
-      [...pool.filter(({ song }) => song.id !== row.song.id), assumedRow]
-        .sort(byRateScore)
-        .slice(0, singingRateLimit);
-    const forecast = summarizeRate({
-      allTime: withCandidate(nextGroups.allTime),
-      recent: withCandidate(nextGroups.recent),
-    });
+    const forecast = summarizeRate(
+      rateGroups(
+        [...pool.filter(({ song }) => song.id !== row.song.id), assumedRow],
+        nextVisit,
+      ),
+    );
     const gain =
       baseline.score !== null &&
       forecast.score !== null &&
