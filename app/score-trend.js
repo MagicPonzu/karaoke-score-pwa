@@ -1,4 +1,5 @@
 import { validDate } from "./domain.js";
+import { compareHistory } from "./preferences.js";
 import { el, scoreNode } from "./ui.js";
 import { frequencyTicks } from "./histogram.js";
 const ns = "http://www.w3.org/2000/svg";
@@ -22,12 +23,7 @@ export function scoreSeries(records) {
         Number.isInteger(p.sameDayOrder) &&
         p.sameDayOrder > 0,
     )
-    .sort(
-      (a, b) =>
-        a.sungDate.localeCompare(b.sungDate) ||
-        a.sameDayOrder - b.sameDayOrder ||
-        a.id.localeCompare(b.id),
-    )
+    .sort((a, b) => compareHistory(b, a))
     .map((record, i) => ({ ...record, count: i + 1 }));
 }
 export function trendScale(points) {

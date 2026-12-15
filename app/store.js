@@ -6,7 +6,7 @@ export class RecordConflictError extends Error {
     this.code = "RECORD_CONFLICT";
   }
 }
-import { empty } from "./domain.js";
+import { empty, normalizeAddedOrder } from "./domain.js";
 let connection;
 export function openDB() {
   if (connection) return Promise.resolve(connection);
@@ -31,8 +31,13 @@ export async function read() {
   return new Promise((resolve, reject) => {
     const t = db.transaction("state"),
       r = t.objectStore("state").get("current");
-    t.oncomplete = () =>
-      resolve(r.result || { ...empty(), dataRevision: 0, settings: {} });
+    t.oncomplete = () => {
+      const state = r.result || { ...empty(), dataRevision: 0, settings: {} };
+      resolve({
+        ...state,
+        performances: normalizeAddedOrder(state.performances),
+      });
+    };
     t.onabort = () => reject(t.error);
   });
 }
@@ -52,7 +57,7 @@ export async function write(expected, data, settings = null) {
       }
       next = {
         songs: data.songs,
-        performances: data.performances,
+        performances: normalizeAddedOrder(data.performances),
         dataRevision: old.dataRevision + (settings ? 0 : 1),
         settings: settings ? { ...old.settings, ...settings } : old.settings,
       };

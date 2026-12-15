@@ -1,4 +1,10 @@
-import { backup, validateBackup } from "./domain.js";
+import {
+  backup,
+  lastAddedOrder,
+  normalizeAddedOrder,
+  validateBackup,
+} from "./domain.js";
+import { compareAddedOrder } from "./preferences.js";
 
 // Append locally selected records. Existing record IDs always keep the current edit.
 export function mergeRecords(current, incoming) {
@@ -6,6 +12,11 @@ export function mergeRecords(current, incoming) {
     songs: current.songs,
     performances: current.performances,
   });
+  data.performances = normalizeAddedOrder(
+    data.performances,
+    incoming.performances.length,
+  );
+  let addedOrder = lastAddedOrder(data.performances);
   const allIds = new Set(
     [...data.songs, ...data.performances].map((item) => item.id),
   );
@@ -42,7 +53,10 @@ export function mergeRecords(current, incoming) {
       : null;
   let skipped = 0,
     duplicates = 0;
-  for (const record of incoming.performances) {
+  const ordered = [...normalizeAddedOrder(incoming.performances)].sort((a, b) =>
+    compareAddedOrder(b, a),
+  );
+  for (const record of ordered) {
     if (currentRecords.has(record.id)) {
       skipped++;
       continue;
@@ -53,6 +67,7 @@ export function mergeRecords(current, incoming) {
       );
     const added = {
       ...structuredClone(record),
+      addedOrder: ++addedOrder,
       songId: record.songId === null ? null : songIds.get(record.songId),
     };
     const overlapping = current.performances.filter(

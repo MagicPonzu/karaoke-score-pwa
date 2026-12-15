@@ -340,7 +340,7 @@ function singingRateHelp() {
   const help = el("div", null, { className: "rating-help" });
   const bubble = el(
     "p",
-    "別々の2日以上に採点した曲を、最後に歌った日が新しい順に選びます。点数は曲一覧と同じ計算方法です。5曲から暫定表示します。",
+    "別々の2日以上に採点した曲が対象です。同じ日なら、あとで追加した曲を優先します。点数は曲一覧と同じ計算方法です。5曲から暫定表示します。",
     {
       id: "rating-help-text",
       className: "rating-bubble",

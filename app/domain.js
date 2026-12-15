@@ -1,5 +1,9 @@
 import { validCategory } from "./categories.js";
-import { preferences } from "./preferences.js";
+import {
+  compareAddedOrder,
+  compareHistory,
+  preferences,
+} from "./preferences.js";
 export const FORMAT = "karaoke-score-backup";
 export const reasons = {
   missing: "未入力の項目があります",
@@ -80,17 +84,27 @@ export function average(records, options) {
         p.scoreMilli >= 0 &&
         p.scoreMilli <= 100000,
     )
-    .sort(
-      (a, b) =>
-        (a.sungDate || "").localeCompare(b.sungDate || "") ||
-        (a.sameDayOrder || 0) - (b.sameDayOrder || 0) ||
-        (a.id || "").localeCompare(b.id || ""),
-    );
+    .sort((a, b) => compareHistory(b, a));
   const total = scoreAccumulator(options);
   for (const p of eligible) total.add(p.scoreMilli);
   return total.score;
 }
 export const empty = () => ({ songs: [], performances: [] });
+export const lastAddedOrder = (records) =>
+  records.reduce((last, p) => Math.max(last, p.addedOrder ?? 0), 0);
+
+export function normalizeAddedOrder(records, reserve = 1) {
+  if (
+    records.every((p) => p.addedOrder !== undefined) &&
+    Number.isSafeInteger(lastAddedOrder(records) + reserve)
+  )
+    return records;
+  // Old records have creation times; for tied times the stored array is the fallback.
+  const sorted = [...records].sort((a, b) => compareAddedOrder(b, a));
+  const order = new Map(sorted.map((p, i) => [p.id, i + 1]));
+  return records.map((p) => ({ ...p, addedOrder: order.get(p.id) }));
+}
+
 export function compact(data) {
   data.songs = data.songs.filter((s) =>
     data.performances.some((p) => p.songId === s.id),
@@ -114,11 +128,13 @@ export function saveRecord(
 ) {
   const data = structuredClone(original),
     at = new Date().toISOString();
+  data.performances = normalizeAddedOrder(data.performances);
   const p = existing
     ? structuredClone(data.performances.find((p) => p.id === existing))
     : {
         id: crypto.randomUUID(),
         createdAt: at,
+        addedOrder: lastAddedOrder(data.performances) + 1,
         source: "manual",
         sourceHash: null,
         parserVersion: null,
@@ -187,7 +203,13 @@ export function saveRecord(
     );
   const changed = oldGroup !== JSON.stringify([p.songId, date]);
   if (!date || !p.songId) p.sameDayOrder = null;
-  else if (changed || !existing) p.sameDayOrder = same.length ? null : 1;
+  else if (changed || !existing) {
+    if (!same.length) p.sameDayOrder = 1;
+    else if (!existing && same.every((q) => q.sameDayOrder !== null))
+      p.sameDayOrder =
+        same.reduce((last, q) => Math.max(last, q.sameDayOrder), 0) + 1;
+    else p.sameDayOrder = null;
+  }
   if (keepSeparate) p.duplicateResolution = "keepSeparate";
   const rs = [];
   if (!title || !artist || !date || p.scoreMilli === null) rs.push("missing");
@@ -267,6 +289,7 @@ export function validateBackup(b) {
     bad();
   const ids = new Set(),
     keys = new Set(),
+    addedOrders = new Set(),
     order = new Set();
   const songs = [];
   for (const s of b.songs) {
@@ -317,6 +340,10 @@ export function validateBackup(b) {
         p.sameDayOrder === null ||
         (Number.isInteger(p.sameDayOrder) && p.sameDayOrder > 0)
       ) ||
+      (p.addedOrder !== undefined &&
+        (!Number.isSafeInteger(p.addedOrder) ||
+          p.addedOrder < 1 ||
+          addedOrders.has(p.addedOrder))) ||
       (p.keyShift !== undefined && !validKeyShift(p.keyShift)) ||
       (p.note !== undefined &&
         (typeof p.note !== "string" || p.note.length > 500)) ||
@@ -383,6 +410,7 @@ export function validateBackup(b) {
       order.add(k);
     }
     if (p.reviewReasons.includes("order") && p.sameDayOrder !== null) bad();
+    if (p.addedOrder !== undefined) addedOrders.add(p.addedOrder);
     ids.add(p.id);
     performances.push(
       Object.fromEntries(
@@ -405,19 +433,23 @@ export function validateBackup(b) {
           "sourceHash",
           "parserVersion",
         ]
-          .concat(["keyShift", "note"].filter((k) => p[k] !== undefined))
+          .concat(
+            ["addedOrder", "keyShift", "note"].filter(
+              (k) => p[k] !== undefined,
+            ),
+          )
           .map((k) => [k, p[k]]),
       ),
     );
   }
-  return { songs, performances };
+  return { songs, performances: normalizeAddedOrder(performances) };
 }
 export const backup = (data) => ({
   format: FORMAT,
   schemaVersion: 1,
   exportedAt: new Date().toISOString(),
   songs: data.songs,
-  performances: data.performances,
+  performances: normalizeAddedOrder(data.performances),
 });
 
 // Rename the song as a whole, keeping every performance and its identity.

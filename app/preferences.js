@@ -52,15 +52,25 @@ export function averageDescription(values) {
   return `最新100% → 1回前${p.previousWeight}% → 2回前${twoBack}%\n小さいほど最近の点数を重視。`;
 }
 
-export function compareHistory(a, b) {
-  if (!a.sungDate || !b.sungDate)
-    return (
-      Number(!a.sungDate) - Number(!b.sungDate) ||
-      (a.id || "").localeCompare(b.id || "")
-    );
+export function compareAddedOrder(a, b) {
+  if (a.addedOrder !== undefined || b.addedOrder !== undefined)
+    return (b.addedOrder ?? 0) - (a.addedOrder ?? 0);
+  return (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0);
+}
+
+export function compareSingingRecency(a, b) {
   return (
-    b.sungDate.localeCompare(a.sungDate) ||
+    (b.sungDate || "").localeCompare(a.sungDate || "") ||
+    compareAddedOrder(a, b)
+  );
+}
+
+// Used within one song, where an explicitly corrected same-day order applies.
+export function compareHistory(a, b) {
+  return (
+    (b.sungDate || "").localeCompare(a.sungDate || "") ||
     (b.sameDayOrder || 0) - (a.sameDayOrder || 0) ||
+    compareAddedOrder(a, b) ||
     (b.id || "").localeCompare(a.id || "")
   );
 }

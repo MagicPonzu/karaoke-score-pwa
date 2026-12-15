@@ -1,5 +1,6 @@
 import { validDate } from "./domain.js";
 import { categoryLabel } from "./categories.js";
+import { compareSingingRecency } from "./preferences.js";
 export function el(tag, text = null, props = {}) {
   const node = document.createElement(tag);
   if (text !== null) node.textContent = text;
@@ -74,27 +75,29 @@ export function scoreNode(value, className = "") {
   }
   return node;
 }
-export function latestSungDate(records) {
+export function latestSinging(records) {
   return records.reduce(
     (latest, p) =>
-      p.sungDate && validDate(p.sungDate) && (!latest || p.sungDate > latest)
-        ? p.sungDate
+      p.sungDate &&
+      validDate(p.sungDate) &&
+      (!latest || compareSingingRecency(p, latest) < 0)
+        ? p
         : latest,
     null,
   );
 }
-function compareDates(a, b, sort) {
-  const left = a.lastSungDate ?? latestSungDate(a.ps),
-    right = b.lastSungDate ?? latestSungDate(b.ps);
+function compareRecentSongs(a, b, sort) {
+  const left = a.lastSinging ?? latestSinging(a.ps),
+    right = b.lastSinging ?? latestSinging(b.ps);
   if (!left || !right) return Number(!left) - Number(!right);
   return sort === "recent"
-    ? right.localeCompare(left)
-    : left.localeCompare(right);
+    ? compareSingingRecency(left, right)
+    : compareSingingRecency(right, left);
 }
 export function compareSongRows(a, b, sort) {
   return (
     (sort === "recent" || sort === "oldest"
-      ? compareDates(a, b, sort)
+      ? compareRecentSongs(a, b, sort)
       : sort === "count"
         ? b.ps.length - a.ps.length
         : sort === "score"

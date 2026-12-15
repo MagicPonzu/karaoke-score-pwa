@@ -1,5 +1,9 @@
 import { scoreAccumulator, validDate } from "./domain.js";
-import { compareHistory } from "./preferences.js";
+import {
+  compareAddedOrder,
+  compareHistory,
+  compareSingingRecency,
+} from "./preferences.js";
 import { categoryOptions, categoryMatches } from "./categories.js";
 
 const isScored = (p) =>
@@ -51,7 +55,12 @@ export function recordsByDay(performances) {
           scored.length /
           1000
         : null;
-      return { date, records, songCount, mean };
+      return {
+        date,
+        records: records.sort((a, b) => compareAddedOrder(b, a)),
+        songCount,
+        mean,
+      };
     });
 }
 
@@ -69,7 +78,10 @@ function categoryRecords(songs, performances, category) {
 
 function rankScores(scores) {
   const ranked = scores
-    .sort((a, b) => b.lastDate.localeCompare(a.lastDate) || byRateScore(a, b))
+    .sort(
+      (a, b) =>
+        compareSingingRecency(a.lastRecord, b.lastRecord) || byRateScore(a, b),
+    )
     .slice(0, singingRateLimit);
   const count = ranked.length;
   const score =
@@ -87,10 +99,10 @@ function rankScores(scores) {
 function rateOf(rows) {
   const scores = [...rows.values()]
     .filter((row) => row.eligible)
-    .map(({ song, points, lastDate }) => ({
+    .map(({ song, points, lastRecord }) => ({
       song,
       score: points.score,
-      lastDate,
+      lastRecord,
     }));
   return rankScores(scores);
 }
@@ -106,8 +118,8 @@ export function singingRate(
     .sort(
       (a, b) =>
         a.sungDate.localeCompare(b.sungDate) ||
-        (a.sameDayOrder || 0) - (b.sameDayOrder || 0) ||
-        a.id.localeCompare(b.id),
+        a.songId.localeCompare(b.songId) ||
+        compareHistory(b, a),
     );
   const rows = new Map();
   const points = [];
@@ -130,7 +142,8 @@ export function singingRate(
       rows.set(songId, row);
     }
     row.eligible = sungDate !== row.firstDate;
-    row.lastDate = sungDate;
+    if (!row.lastRecord || compareSingingRecency(record, row.lastRecord) < 0)
+      row.lastRecord = record;
     row.points.add(scoreMilli);
     row.scores?.push(scoreMilli);
     if (history && records[index + 1]?.sungDate !== sungDate) {
@@ -162,7 +175,11 @@ function nextRateSuggestions(rows, baseline, visitDate, settings) {
     points.add(assumed);
     const forecast = rankScores([
       ...baseline.rows,
-      { song: row.song, score: points.score, lastDate: nextDate },
+      {
+        song: row.song,
+        score: points.score,
+        lastRecord: { sungDate: nextDate },
+      },
     ]);
     const gain =
       baseline.score !== null &&
@@ -177,6 +194,7 @@ function nextRateSuggestions(rows, baseline, visitDate, settings) {
       singleDay,
       assumed: assumed / 1000,
       representative: points.score,
+      lastRecord: row.lastRecord,
       forecast: forecast.score,
       provisional: forecast.provisional,
       count: forecast.count,
@@ -189,6 +207,7 @@ function nextRateSuggestions(rows, baseline, visitDate, settings) {
         b.count - a.count ||
         (b.gain ?? 0) - (a.gain ?? 0) ||
         b.representative - a.representative ||
+        compareSingingRecency(a.lastRecord, b.lastRecord) ||
         a.song.id.localeCompare(b.song.id),
     )
     .slice(0, 5);

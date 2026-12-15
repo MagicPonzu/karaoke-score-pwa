@@ -22,7 +22,7 @@ import {
   fold,
   scoreNode,
   compareSongRows,
-  latestSungDate,
+  latestSinging,
   songIdentity,
   searchKey,
   lineIcon,
@@ -58,6 +58,7 @@ import { APP_VERSION, APP_BUILD } from "./version.js";
 import {
   averageLabel,
   averageNote,
+  compareAddedOrder,
   compareHistory,
   entryCategory,
 } from "./preferences.js";
@@ -372,7 +373,7 @@ function songs({ restore = false } = {}) {
       ...song,
       ps: records,
       avg: average(records, state.settings),
-      lastSungDate: latestSungDate(records),
+      lastSinging: latestSinging(records),
       queryKey: searchKey(song.title + " " + song.artist),
     };
   });
@@ -659,7 +660,7 @@ function review() {
   heading("記録の見直し");
   const ps = state.performances
     .filter((p) => p.status === "needsReview")
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    .sort(compareAddedOrder);
   if (!ps.length) root.append(el("p", "要確認の記録はありません。"));
   for (const p of ps)
     root.append(
@@ -1394,7 +1395,11 @@ function edit(id, origin = null, suggestedSong = null, draft = null) {
 function orderView(songId, date, after = () => details(songId)) {
   let ids = state.performances
     .filter((p) => p.songId === songId && p.sungDate === date)
-    .sort((a, b) => (a.sameDayOrder ?? Infinity) - (b.sameDayOrder ?? Infinity))
+    .sort(
+      (a, b) =>
+        (a.sameDayOrder ?? Infinity) - (b.sameDayOrder ?? Infinity) ||
+        compareAddedOrder(b, a),
+    )
     .map((p) => p.id);
   const draw = (focusedId = null, direction = null) => {
     heading("同日の歌唱順", { scroll: focusedId === null });
