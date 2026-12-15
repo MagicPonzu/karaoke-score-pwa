@@ -5,7 +5,8 @@
     "Helvetica Neue",
     sans-serif;
   color: #203148;
-  background: #f5f7fa;
+  --page-background: #f5f7fa;
+  background: var(--page-background);
   color-scheme: light dark;
   --panel: #fff;
   --line: #d9e0e9;
@@ -26,6 +27,26 @@ body {
 }
 body[data-page-swipe] {
   touch-action: pan-y pinch-zoom;
+}
+.page-swipe-stage {
+  position: fixed;
+  z-index: 5;
+  bottom: 0;
+  overflow: clip;
+  background: var(--page-background);
+  pointer-events: none;
+}
+.page-swipe-pane {
+  position: absolute;
+  inset: 0;
+  background: var(--page-background);
+}
+.page-swipe-pane > main {
+  position: absolute;
+  width: 100%;
+}
+.page-swipe-card {
+  box-shadow: -4px 0 14px rgb(0 0 0 / 18%);
 }
 header,
 main,
@@ -589,7 +610,7 @@ body.hidden-preview img.preview {
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    background: #101925;
+    --page-background: #101925;
     color: #edf2f9;
     --panel: #192638;
     --line: #34465d;
@@ -1459,7 +1480,7 @@ details.settings-group[open] {
   display: block;
   margin-block: 0.5rem;
 }
-#record-note {
+.record-note {
   width: 100%;
   min-height: 4rem;
   box-sizing: border-box;

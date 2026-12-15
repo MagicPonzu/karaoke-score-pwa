@@ -115,7 +115,11 @@ export function mountDailyRecords(
   box.onpointerdown = (event) => {
     if (!event.isPrimary || animations.length) return;
     swiped = false;
-    if (event.pointerType === "touch" && !event.target.closest("select"))
+    if (
+      event.pointerType === "touch" &&
+      event.target.closest("[data-date-swipe]") &&
+      !event.target.closest("select")
+    )
       touchStart = {
         id: event.pointerId,
         x: event.clientX,
@@ -232,7 +236,10 @@ export function mountDailyRecords(
   );
   const listHeader = el("div", null, { className: "daily-list-heading" });
   listHeader.append(el("h2", "歌った曲"), count);
-  box.append(totals, controls, plot.element, listHeader, summary);
+  const dateSwipe = el("div");
+  dateSwipe.dataset.dateSwipe = "";
+  dateSwipe.append(plot.element, listHeader, summary);
+  box.append(totals, controls, dateSwipe);
   choose(indexByDate.get(selectedDate) ?? 0);
   parent.append(box);
 }

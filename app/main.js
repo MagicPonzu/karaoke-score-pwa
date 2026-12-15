@@ -3,7 +3,7 @@ import { createAnalytics } from "./analytics.js";
 import { MEASUREMENT_ID } from "./analytics-config.js";
 import { scoreTrend } from "./score-trend.js";
 import { mountDailyRecords } from "./daily-records-view.js";
-import { mountPageSwipe } from "./page-swipe.js";
+import { captureSwipePage, mountPageSwipe } from "./page-swipe.js";
 import {
   average,
   saveRecord,
@@ -85,6 +85,7 @@ let state,
   categoryFilter = "all",
   songOrigin = "songs",
   resultReturn = null,
+  songBackdrop = null,
   searchTerm = "",
   listOptionsOpen = false,
   lastExport = null,
@@ -161,13 +162,17 @@ async function leave() {
   reloadGuard.check();
   return true;
 }
-function heading(text, { scroll = true, swipe = "" } = {}) {
+function heading(text, { scroll = true, swipe = "", target = root } = {}) {
+  const title = el("h1", text, { tabIndex: -1 });
+  if (target !== root) {
+    target.replaceChildren(title);
+    return;
+  }
   resetPageSwipe();
   root.dataset.swipe = swipe;
   document.body.toggleAttribute("data-page-swipe", !!swipe);
   viewCleanup?.();
   viewCleanup = null;
-  const title = el("h1", text, { tabIndex: -1 });
   root.replaceChildren(title);
   if (scroll) {
     window.scrollTo(0, 0);
@@ -220,26 +225,61 @@ async function runSettingsAction(action) {
     throw error;
   }
 }
-async function navigate(next) {
+async function navigate(next, beforeRender) {
+  const screen = root.firstElementChild;
   if (!(await leave())) return false;
   notice.textContent = "";
   await refresh();
+  if (beforeRender) {
+    await beforeRender();
+    if (screen !== root.firstElementChild) return false;
+  }
   tab = next;
   songOrigin = next === "data" ? "data" : "songs";
   resultReturn = null;
+  songBackdrop = null;
   render();
   return true;
 }
 const navButtons = [...document.querySelectorAll("nav button[data-tab]")];
 const tabs = navButtons.map((b) => b.dataset.tab);
+function tabView(name) {
+  return {
+    songs,
+    daily: dailyView,
+    import: importView,
+    data: dataView,
+    review,
+    settings: settingsView,
+  }[name];
+}
+function previewTab(name, top) {
+  const target = el("main");
+  tabView(name)({ target });
+  return captureSwipePage(target, top);
+}
 const resetPageSwipe = mountPageSwipe(
   root,
   (direction) => {
+    if (!direction) return null;
     if (root.dataset.swipe === "detail")
-      return direction > 0 ? returnFromSong : null;
+      return direction > 0
+        ? {
+            stacked: true,
+            preview: (top) =>
+              songBackdrop ??
+              previewTab(songOrigin === "data" ? "data" : "songs", top),
+            go: returnFromSong,
+          }
+        : null;
     if (root.dataset.swipe !== "tab") return null;
     const next = tabs[tabs.indexOf(tab) - direction];
-    return next ? () => navigate(next) : null;
+    return next
+      ? {
+          preview: (top) => previewTab(next, top),
+          go: (beforeRender) => navigate(next, beforeRender),
+        }
+      : null;
   },
   (error) => say(error.message),
 );
@@ -258,19 +298,13 @@ function renderNav() {
 }
 function render() {
   renderNav();
-  ({
-    songs,
-    daily: dailyView,
-    import: importView,
-    data: dataView,
-    review,
-    settings: settingsView,
-  })[tab]();
+  tabView(tab)();
 }
 function backToSongs() {
   songs({ restore: true });
 }
 function openSong(id, origin = "songs") {
+  songBackdrop = captureSwipePage(root);
   songOrigin = origin;
   resultReturn = null;
   if (origin === "data") {
@@ -283,8 +317,14 @@ function openSong(id, origin = "songs") {
   }
   details(id);
 }
-async function returnFromSong() {
+async function returnFromSong(beforeRender) {
+  const screen = root.firstElementChild;
   if (!(await leave())) return false;
+  if (beforeRender) {
+    await beforeRender();
+    if (screen !== root.firstElementChild) return false;
+  }
+  songBackdrop = null;
   if (songOrigin === "data") dataView({ restore: true });
   else if (songOrigin === "result") resultReturn();
   else backToSongs();
@@ -318,10 +358,12 @@ function showEditOrigin() {
 
 for (const b of navButtons)
   b.onclick = () => navigate(b.dataset.tab).catch((e) => say(e.message));
-function songs({ restore = false } = {}) {
-  tab = "songs";
-  renderNav();
-  heading("曲一覧", { scroll: !restore, swipe: "tab" });
+function songs({ restore = false, target = root } = {}) {
+  if (target === root) {
+    tab = "songs";
+    renderNav();
+  }
+  heading("曲一覧", { scroll: !restore, swipe: "tab", target });
   const search = el("input", null, {
     type: "search",
     placeholder: "曲・アーティストを検索",
@@ -344,9 +386,10 @@ function songs({ restore = false } = {}) {
   };
   const controls = fold("並び替え・絞り込み");
   controls.open = !!filter || listOptionsOpen;
-  controls.ontoggle = () => {
-    listOptionsOpen = controls.open;
-  };
+  if (target === root)
+    controls.ontoggle = () => {
+      listOptionsOpen = controls.open;
+    };
   const sortSelect = el("select", null, { id: "sort" });
   for (const [value, title] of [
     ["score", "点数順"],
@@ -462,7 +505,7 @@ function songs({ restore = false } = {}) {
     paint();
   };
   search.hidden = controls.hidden = !state.songs.length;
-  root.append(search, controls, list);
+  target.append(search, controls, list);
   paint();
   if (restore)
     requestAnimationFrame(() => {
@@ -473,12 +516,12 @@ function songs({ restore = false } = {}) {
     });
 }
 
-function dailyView({ restore = false } = {}) {
-  heading("日付別の記録", { scroll: !restore, swipe: "tab" });
-  mountDailyRecords(root, state, {
+function dailyView({ restore = false, target = root } = {}) {
+  heading("日付別の記録", { scroll: !restore, swipe: "tab", target });
+  mountDailyRecords(target, state, {
     selectedDate: dailyDate,
     onSelect: (date) => {
-      dailyDate = date;
+      if (target === root) dailyDate = date;
     },
     onRecord: (id) => {
       dailyScroll = window.scrollY;
@@ -502,10 +545,11 @@ function dailyView({ restore = false } = {}) {
     });
 }
 
-function dataView({ restore = false } = {}) {
-  heading("データ", { scroll: !restore, swipe: "tab" });
-  mountStatistics(root, state, {
-    preferences: dataPreferences,
+function dataView({ restore = false, target = root } = {}) {
+  heading("データ", { scroll: !restore, swipe: "tab", target });
+  mountStatistics(target, state, {
+    preferences:
+      target === root ? dataPreferences : structuredClone(dataPreferences),
     onScoreBinWidthChange: (scoreBinWidth) => settings({ scoreBinWidth }),
     onError: (error) => say(error.message),
     onSong: (id) => openSong(id, "data"),
@@ -723,9 +767,9 @@ function review() {
       ),
     );
 }
-function importView() {
-  edit(null, { kind: "import" }, null, null, { swipe: "tab" });
-  const form = root.querySelector("form");
+function importView({ target = root } = {}) {
+  edit(null, { kind: "import" }, null, null, { swipe: "tab", target });
+  const form = target.querySelector("form");
   form.prepend(el("h2", "手入力"));
   form.classList.add("manual-entry");
   const options = section(el("h2", "写真から記録"));
@@ -804,7 +848,8 @@ function importView() {
       feedback.hidden = false;
     }
   };
-  viewCleanup = updates.subscribe(showReady);
+  if (target === root) viewCleanup = updates.subscribe(showReady);
+  else showReady(updates.state);
 }
 
 function cameraGuideView() {
@@ -921,6 +966,10 @@ function resultView(
   const openResultSong = async (id) => {
     if (!(await leave())) return;
     const scroll = window.scrollY;
+    songBackdrop = captureSwipePage(root);
+    songBackdrop.content
+      .querySelectorAll("img.preview")
+      .forEach((image) => image.remove());
     songOrigin = "result";
     resultReturn = () => {
       resultView(p, { newRecord, elapsed, timedOut, unsupported, layout });
@@ -1097,25 +1146,31 @@ function resultView(
   root.append(rating);
 }
 
-function edit(id, origin = null, suggestedSong = null, draft = null, options) {
-  editOrigin = origin || editOrigin || { kind: tab };
+function edit(
+  id,
+  origin = null,
+  suggestedSong = null,
+  draft = null,
+  { target = root, swipe } = {},
+) {
+  if (target === root) editOrigin = origin || editOrigin || { kind: tab };
   const p = draft
     ? saveRecord(draft, state).record
     : state.performances.find((p) => p.id === id);
-  heading(
-    draft ? "読み取り内容の確認" : p ? "記録の編集" : "記録の追加",
-    options,
-  );
+  heading(draft ? "読み取り内容の確認" : p ? "記録の編集" : "記録の追加", {
+    target,
+    swipe,
+  });
   if (suggestedSong) {
     dirty = true;
-    root.append(
+    target.append(
       el(
         "p",
         "登録済みの曲を入力しました。点数と日付も確認して保存してください。",
       ),
     );
   }
-  if (!draft && id !== ephemeralId) release();
+  if (target === root && !draft && id !== ephemeralId) release();
   const form = el("form", null, { noValidate: true });
   const fields = {},
     fieldErrors = {};
@@ -1295,7 +1350,7 @@ function edit(id, origin = null, suggestedSong = null, draft = null, options) {
           className: "preview",
         }),
       );
-  } else showPhoto();
+  } else if (target === root) showPhoto();
   const memoFields = fold("キー・歌唱メモ");
   memoFields.open = hasSingingMemo(p);
   const shift = el("select", null, { id: "record-key-shift" });
@@ -1308,6 +1363,7 @@ function edit(id, origin = null, suggestedSong = null, draft = null, options) {
   shift.value = String(p?.keyShift ?? "");
   const singingNote = el("textarea", null, {
     id: "record-note",
+    className: "record-note",
     maxLength: 500,
     rows: 2,
     placeholder: "例：原キーだとサビの高音が出しづらい",
@@ -1417,16 +1473,16 @@ function edit(id, origin = null, suggestedSong = null, draft = null, options) {
       submit.disabled = false;
     }
   };
-  root.append(form);
+  target.append(form);
   if (!draft && p?.sungDate && p.songId && p.reviewReasons.includes("order"))
-    root.append(
+    target.append(
       button("同日の順番を確認", async () => {
         if (await leave())
           orderView(p.songId, p.sungDate, () => edit(p.id, editOrigin));
       }),
     );
   if (p && !draft)
-    root.append(
+    target.append(
       button(
         "この歌唱記録を削除",
         async () => {
@@ -1502,9 +1558,9 @@ function orderView(songId, date, after = () => details(songId)) {
   };
   draw();
 }
-function settingsView({ backupOpen = false } = {}) {
-  heading("設定", { swipe: "tab" });
-  mountPreferences(root, state.settings, {
+function settingsView({ backupOpen = false, target = root } = {}) {
+  heading("設定", { swipe: "tab", target });
+  mountPreferences(target, state.settings, {
     onSave: settings,
     onDirty: (value) => {
       dirty = value;
@@ -1514,7 +1570,7 @@ function settingsView({ backupOpen = false } = {}) {
     (p) => p.status === "needsReview",
   ).length;
   if (pending)
-    root.append(
+    target.append(
       button(
         `記録の見直し（${pending}件）`,
         () => navigate("review"),
@@ -1623,28 +1679,30 @@ function settingsView({ backupOpen = false } = {}) {
     error,
   );
   data.append(add, replace);
-  root.append(data);
+  target.append(data);
   const disposeUpdates = mountUpdateControls(
-    root,
+    target,
     updates,
     () => !dirty && !busy && !saving,
   );
   const advanced = fold("保存容量の確認・整理");
   advanced.className = "fold settings-group";
   const disposeStorage = mountStorageControls(advanced, updates);
-  root.append(advanced);
+  target.append(advanced);
   const install = fold("ホーム画面への追加");
   install.className = "fold settings-group";
   install.append(
     el("p", "Safariの共有 → ホーム画面に追加", { className: "muted" }),
   );
-  root.append(install);
-  root.append(usageGuide());
-  root.append(el("p", `バージョン ${APP_VERSION}`, { className: "version" }));
-  viewCleanup = () => {
+  target.append(install);
+  target.append(usageGuide());
+  target.append(el("p", `バージョン ${APP_VERSION}`, { className: "version" }));
+  const cleanup = () => {
     disposeUpdates();
     disposeStorage();
   };
+  if (target === root) viewCleanup = cleanup;
+  else cleanup();
 }
 
 function appendBackupDownload(parent) {
