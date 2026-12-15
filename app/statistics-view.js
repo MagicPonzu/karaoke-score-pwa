@@ -167,25 +167,21 @@ function dailyRecords(data, preferences, songsById, onDayRecord) {
     const panel = el("div", null, { className: "daily-day" });
     const totals = el("p", day.songCount + "曲　平均 ");
     totals.append(scoreNode(day.mean, "score-inline"));
-    const list = el("ul", null, { className: "rating-songs" });
+    const list = el("div", null, { className: "song-list" });
     for (const record of day.records) {
       const song = songsById.get(record.songId) || {
         title: record.titleCandidate || "曲名なし",
         artist: record.artistCandidate || "",
       };
-      const item = el("li");
-      const row = button(
-        "",
-        () => onDayRecord(record.id, day.date),
-        "daily-row",
-      );
-      const value =
+      const row = button("", () => onDayRecord(record.id, day.date), "song");
+      const values = el("span", null, { className: "song-values" });
+      values.append(
         record.status === "confirmed"
-          ? scoreNode(record.scoreMilli / 1000, "score-inline")
-          : el("small", "確認待ち");
-      row.append(songIdentity(song), value);
-      item.append(row);
-      list.append(item);
+          ? scoreNode(record.scoreMilli / 1000)
+          : el("small", "確認待ち"),
+      );
+      row.append(songIdentity(song, { showCategory: true }), values);
+      list.append(row);
     }
     panel.append(totals, list);
     return panel;

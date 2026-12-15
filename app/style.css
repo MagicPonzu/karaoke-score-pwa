@@ -1418,20 +1418,6 @@ details.settings-group[open] {
   text-align: end;
   font-size: 0.75rem;
 }
-.daily-row {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  text-align: left;
-}
-.daily-row .score.score-inline {
-  flex-shrink: 0;
-  font-size: 2em;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
 .suggestion-detail {
   display: grid;
   text-align: end;
