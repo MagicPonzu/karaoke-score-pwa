@@ -218,7 +218,7 @@ function nextRateSuggestions(rows, baseline, visitDate, settings) {
         b.representative - a.representative ||
         a.song.id.localeCompare(b.song.id),
     )
-    .slice(0, 3);
+    .slice(0, 5);
 }
 
 export function statisticsHistory(songs, performances, category = "all") {

@@ -1414,6 +1414,14 @@ details.settings-group[open] {
 #daily-records {
   scroll-margin-top: 1rem;
 }
+.daily-swipe {
+  touch-action: pan-y pinch-zoom;
+}
+.suggestion-heading {
+  margin-block: 0 0.25rem;
+  text-align: end;
+  font-size: 0.75rem;
+}
 .daily-row {
   width: 100%;
   display: flex;

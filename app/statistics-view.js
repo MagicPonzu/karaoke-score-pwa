@@ -129,31 +129,19 @@ export function singingRateResult(rate, before) {
 
 export function rateSuggestions(rate, onSong) {
   if (!rate.suggestions?.length) return null;
-  const box = fold("レート採用候補");
-  box.append(
-    el(
-      "p",
-      "次の採点日に前回と同じ点数で歌えた場合の目安。各曲を1曲ずつ試算しています。",
-      { className: "muted" },
-    ),
-  );
+  const box = fold("推奨曲");
+  box.append(el("p", "予想レート", { className: "suggestion-heading muted" }));
   const list = el("ol", null, { className: "rating-songs" });
   rate.suggestions.forEach((item, index) => {
     const info = el("span", null, { className: "suggestion-detail" });
-    const forecast =
-      item.forecast === null
-        ? "対象 " + item.count + "/20曲"
-        : (item.provisional ? "予想レート（暫定） " : "予想レート ") +
-          item.forecast.toFixed(3);
-    info.append(
-      el("strong", forecast),
-      el(
-        "small",
-        (item.singleDay ? "別日にもう一度" : "現在の採用枠外") +
-          " · 前回 " +
-          item.assumed.toFixed(3),
-      ),
-    );
+    if (item.forecast === null)
+      info.append(
+        el("small", "対象 " + item.count + "/" + singingRateLimit + "曲"),
+      );
+    else {
+      info.append(scoreNode(item.forecast, "score-inline"));
+      if (item.provisional) info.append(el("small", "暫定"));
+    }
     list.append(
       rankedSong(index + 1, item.song, info, () => onSong(item.song.id)),
     );
@@ -174,9 +162,10 @@ function dailyRecords(data, preferences, songsById, onDayRecord) {
   picker.value = days.some((day) => day.date === preferences.day)
     ? preferences.day
     : days[0].date;
-  const summary = el("div");
+  const summary = el("div", null, { className: "daily-swipe" });
+  const announcement = el("span", "", { className: "sr-only", role: "status" });
   const draw = () => {
-    const day = days.find((item) => item.date === picker.value);
+    const day = days[picker.selectedIndex];
     const totals = el(
       "p",
       day.songCount + "曲・" + day.records.length + "回　平均 ",
@@ -211,8 +200,46 @@ function dailyRecords(data, preferences, songsById, onDayRecord) {
   box.ontoggle = () => {
     preferences.day = box.open ? picker.value : "";
   };
+  let touchStart;
+  let swiped = false;
+  summary.onpointerdown = (event) => {
+    if (!event.isPrimary) return;
+    swiped = false;
+    if (event.pointerType === "touch")
+      touchStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  };
+  summary.onpointercancel = () => {
+    touchStart = null;
+  };
+  summary.onpointerup = (event) => {
+    if (touchStart?.id !== event.pointerId) return;
+    const dx = event.clientX - touchStart.x;
+    const dy = event.clientY - touchStart.y;
+    touchStart = null;
+    if (Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+    swiped = true;
+    const index = picker.selectedIndex + (dx < 0 ? 1 : -1);
+    if (index < 0 || index >= days.length) return;
+    picker.selectedIndex = index;
+    picker.onchange();
+    announcement.textContent = date(picker.value);
+  };
+  summary.addEventListener(
+    "click",
+    (event) => {
+      if (!swiped || !event.detail) return;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    { capture: true },
+  );
   draw();
-  box.append(el("label", "歌唱日", { htmlFor: picker.id }), picker, summary);
+  box.append(
+    el("label", "歌唱日", { htmlFor: picker.id }),
+    picker,
+    summary,
+    announcement,
+  );
   return box;
 }
 
@@ -443,7 +470,6 @@ export function mountStatistics(
   filter.hidden = !data.performances.length;
   parent.append(singingRateSummary(data, onSong));
   const daily = dailyRecords(data, preferences, songsById, onDayRecord);
-  if (daily) parent.append(daily);
   parent.append(filter, content);
   function table(title, rows, heading = "項目") {
     const wrapper = fold(title);
@@ -501,6 +527,7 @@ export function mountStatistics(
               category.focus({ preventScroll: true });
             }),
       );
+      if (daily) content.append(daily);
       return;
     }
     if (stats.firstDate)
@@ -606,6 +633,7 @@ export function mountStatistics(
     );
     content.append(
       distribution,
+      ...(daily ? [daily] : []),
       artists,
       categories,
       table(
