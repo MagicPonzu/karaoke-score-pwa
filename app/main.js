@@ -3,6 +3,7 @@ import { createAnalytics } from "./analytics.js";
 import { MEASUREMENT_ID } from "./analytics-config.js";
 import { scoreTrend } from "./score-trend.js";
 import { mountDailyRecords } from "./daily-records-view.js";
+import { mountPageSwipe } from "./page-swipe.js";
 import {
   average,
   saveRecord,
@@ -83,6 +84,7 @@ let state,
   filter = "",
   categoryFilter = "all",
   songOrigin = "songs",
+  resultReturn = null,
   searchTerm = "",
   listOptionsOpen = false,
   lastExport = null,
@@ -159,7 +161,10 @@ async function leave() {
   reloadGuard.check();
   return true;
 }
-function heading(text, { scroll = true } = {}) {
+function heading(text, { scroll = true, swipe = "" } = {}) {
+  resetPageSwipe();
+  root.dataset.swipe = swipe;
+  document.body.toggleAttribute("data-page-swipe", !!swipe);
   viewCleanup?.();
   viewCleanup = null;
   const title = el("h1", text, { tabIndex: -1 });
@@ -216,13 +221,28 @@ async function runSettingsAction(action) {
   }
 }
 async function navigate(next) {
-  if (!(await leave())) return;
+  if (!(await leave())) return false;
   notice.textContent = "";
+  await refresh();
   tab = next;
   songOrigin = next === "data" ? "data" : "songs";
-  await refresh();
+  resultReturn = null;
   render();
+  return true;
 }
+const navButtons = [...document.querySelectorAll("nav button[data-tab]")];
+const tabs = navButtons.map((b) => b.dataset.tab);
+const resetPageSwipe = mountPageSwipe(
+  root,
+  (direction) => {
+    if (root.dataset.swipe === "detail")
+      return direction > 0 ? returnFromSong : null;
+    if (root.dataset.swipe !== "tab") return null;
+    const next = tabs[tabs.indexOf(tab) - direction];
+    return next ? () => navigate(next) : null;
+  },
+  (error) => say(error.message),
+);
 function renderNav() {
   document.querySelectorAll("nav button").forEach((b) => {
     b.removeAttribute("aria-current");
@@ -252,6 +272,7 @@ function backToSongs() {
 }
 function openSong(id, origin = "songs") {
   songOrigin = origin;
+  resultReturn = null;
   if (origin === "data") {
     dataScroll = window.scrollY;
     dataFocusId = id;
@@ -261,6 +282,13 @@ function openSong(id, origin = "songs") {
     listFocusId = id;
   }
   details(id);
+}
+async function returnFromSong() {
+  if (!(await leave())) return false;
+  if (songOrigin === "data") dataView({ restore: true });
+  else if (songOrigin === "result") resultReturn();
+  else backToSongs();
+  return true;
 }
 async function changeListPreference(values) {
   try {
@@ -288,16 +316,12 @@ function showEditOrigin() {
   else backToSongs();
 }
 
-document
-  .querySelectorAll("nav button")
-  .forEach(
-    (b) =>
-      (b.onclick = () => navigate(b.dataset.tab).catch((e) => say(e.message))),
-  );
+for (const b of navButtons)
+  b.onclick = () => navigate(b.dataset.tab).catch((e) => say(e.message));
 function songs({ restore = false } = {}) {
   tab = "songs";
   renderNav();
-  heading("曲一覧", { scroll: !restore });
+  heading("曲一覧", { scroll: !restore, swipe: "tab" });
   const search = el("input", null, {
     type: "search",
     placeholder: "曲・アーティストを検索",
@@ -450,7 +474,7 @@ function songs({ restore = false } = {}) {
 }
 
 function dailyView({ restore = false } = {}) {
-  heading("日付別の記録", { scroll: !restore });
+  heading("日付別の記録", { scroll: !restore, swipe: "tab" });
   mountDailyRecords(root, state, {
     selectedDate: dailyDate,
     onSelect: (date) => {
@@ -479,7 +503,7 @@ function dailyView({ restore = false } = {}) {
 }
 
 function dataView({ restore = false } = {}) {
-  heading("データ", { scroll: !restore });
+  heading("データ", { scroll: !restore, swipe: "tab" });
   mountStatistics(root, state, {
     preferences: dataPreferences,
     onScoreBinWidthChange: (scoreBinWidth) => settings({ scoreBinWidth }),
@@ -537,19 +561,18 @@ function feedbackLabel(feedback) {
 }
 
 function details(id) {
-  tab = songOrigin === "data" ? "data" : "songs";
+  if (songOrigin !== "result") tab = songOrigin;
   renderNav();
   const song = state.songs.find((song) => song.id === id);
   if (!song) return render();
-  heading(song.title);
+  heading(song.title, { swipe: "detail" });
   const back = button(
-    songOrigin === "data" ? "‹ データ" : "‹ 曲一覧",
-    async () => {
-      if (await leave()) {
-        if (songOrigin === "data") dataView({ restore: true });
-        else backToSongs();
-      }
-    },
+    songOrigin === "data"
+      ? "‹ データ"
+      : songOrigin === "result"
+        ? "‹ 保存完了"
+        : "‹ 曲一覧",
+    returnFromSong,
     "text-button back-button",
   );
   root.prepend(back);
@@ -701,7 +724,7 @@ function review() {
     );
 }
 function importView() {
-  edit(null, { kind: "import" });
+  edit(null, { kind: "import" }, null, null, { swipe: "tab" });
   const form = root.querySelector("form");
   form.prepend(el("h2", "手入力"));
   form.classList.add("manual-entry");
@@ -895,6 +918,16 @@ function resultView(
   } = {},
 ) {
   heading("保存完了");
+  const openResultSong = async (id) => {
+    if (!(await leave())) return;
+    const scroll = window.scrollY;
+    songOrigin = "result";
+    resultReturn = () => {
+      resultView(p, { newRecord, elapsed, timedOut, unsupported, layout });
+      window.scrollTo(0, scroll);
+    };
+    details(id);
+  };
   const card = section(
     el("h2", p.titleCandidate || "曲名なし"),
     el("p", p.artistCandidate || "アーティストなし", { className: "muted" }),
@@ -1037,13 +1070,7 @@ function resultView(
   );
   if (p.songId)
     actions.append(
-      button(
-        "履歴を見る",
-        async () => {
-          if (await leave()) details(p.songId);
-        },
-        "text-button",
-      ),
+      button("履歴を見る", () => openResultSong(p.songId), "text-button"),
     );
   if (p.sungDate)
     actions.append(
@@ -1065,17 +1092,20 @@ function resultView(
     suggestions: true,
   });
   const rating = singingRateResult(rate, previousRate);
-  const candidates = rateSuggestions(rate, (id) => openSong(id));
+  const candidates = rateSuggestions(rate, openResultSong);
   if (candidates) rating.append(candidates);
   root.append(rating);
 }
 
-function edit(id, origin = null, suggestedSong = null, draft = null) {
+function edit(id, origin = null, suggestedSong = null, draft = null, options) {
   editOrigin = origin || editOrigin || { kind: tab };
   const p = draft
     ? saveRecord(draft, state).record
     : state.performances.find((p) => p.id === id);
-  heading(draft ? "読み取り内容の確認" : p ? "記録の編集" : "記録の追加");
+  heading(
+    draft ? "読み取り内容の確認" : p ? "記録の編集" : "記録の追加",
+    options,
+  );
   if (suggestedSong) {
     dirty = true;
     root.append(
@@ -1473,7 +1503,7 @@ function orderView(songId, date, after = () => details(songId)) {
   draw();
 }
 function settingsView({ backupOpen = false } = {}) {
-  heading("設定");
+  heading("設定", { swipe: "tab" });
   mountPreferences(root, state.settings, {
     onSave: settings,
     onDirty: (value) => {

@@ -177,7 +177,7 @@ function singingRateHelp() {
   return help;
 }
 
-function singingRateSummary(data, onSong) {
+function singingRateSummary(data, onSong, preferences) {
   const rate = singingRate(data.songs, data.performances, {
     history: true,
     suggestions: true,
@@ -193,6 +193,10 @@ function singingRateSummary(data, onSong) {
   );
   const display = el("div", null, { role: "status" });
   const songs = fold("採用曲");
+  songs.open = preferences.rateOpen ?? false;
+  songs.ontoggle = () => {
+    preferences.rateOpen = songs.open;
+  };
   const songLabel = songs.firstElementChild;
   const columns = el("div", null, { className: "rating-song-columns" });
   const groups = [
@@ -228,11 +232,22 @@ function singingRateSummary(data, onSong) {
   };
   const box = section(heading, display);
   box.className = "rating-panel";
-  if (rate.points.length)
-    box.append(
-      datedTrend(rate.points, { label: "歌唱レート", onSelect: show }),
-    );
   show(rate);
+  if (rate.points.length) {
+    let initialized = false;
+    box.append(
+      datedTrend(rate.points, {
+        label: "歌唱レート",
+        selectedDate: preferences.rateDate,
+        onSelect: (value) => {
+          if (!initialized && value.date !== preferences.rateDate) return;
+          preferences.rateDate = value.date;
+          show(value);
+        },
+      }),
+    );
+    initialized = true;
+  }
   box.append(songs);
   const candidates = rateSuggestions(rate, onSong);
   if (candidates) box.append(candidates);
@@ -351,7 +366,7 @@ export function mountStatistics(
   );
   const content = el("div", null, { className: "statistics-content" });
   filter.hidden = !data.performances.length;
-  parent.append(singingRateSummary(data, onSong));
+  parent.append(singingRateSummary(data, onSong, preferences));
   parent.append(filter, content);
   function table(title, rows, heading = "項目") {
     const wrapper = fold(title);
@@ -438,6 +453,10 @@ export function mountStatistics(
         button(`未確認の記録 ${stats.pending}件`, onReview, "text-button"),
       );
     const rankings = fold("ベスト・ワースト");
+    rankings.open = preferences.rankingsOpen ?? false;
+    rankings.ontoggle = () => {
+      preferences.rankingsOpen = rankings.open;
+    };
     rankings.classList.add("score-ranking");
     for (const [title, rows] of [
       ["ベスト3", stats.rankings.top],

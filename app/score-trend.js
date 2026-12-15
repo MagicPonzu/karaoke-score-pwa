@@ -85,7 +85,7 @@ function dateTick(x, y, position, first, last, label) {
 
 export function datedTrend(
   points,
-  { label, onSelect, calendar = false, unit = "点" },
+  { label, onSelect, selectedDate, calendar = false, unit = "点" },
 ) {
   const box = el("div", null, { className: "rating-trend" });
   const axisValue = ({ date, visit }) => (calendar ? Date.parse(date) : visit);
@@ -255,7 +255,8 @@ export function datedTrend(
   });
   control.append(chart);
   box.append(control);
-  show(latest);
+  const selected = points.findIndex((point) => point.date === selectedDate);
+  show(selected < 0 ? latest : selected);
   return box;
 }
 
