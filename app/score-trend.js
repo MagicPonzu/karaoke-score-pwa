@@ -271,7 +271,7 @@ export function scoreBoxPlot(days, mean) {
     class: "trend-svg",
     role: "img",
     "aria-label":
-      "歌唱日ごとの点数の箱ひげ図。箱は中央の50％、箱の線は中央値、ひげは最低点から最高点。",
+      "歌唱日ごとの平均点の推移と点数の分布。実線は日別平均、箱は中央の50％、箱の中の線は中央値、ひげは最低点から最高点。",
     "aria-describedby": "score-box-plot-mean",
   });
   const left = 37,
@@ -325,7 +325,7 @@ export function scoreBoxPlot(days, mean) {
       class: "box-plot-mean",
     }),
   );
-  const groups = days.map(({ min, q1, median, q3, max }, i) => {
+  for (const [i, { min, q1, median, q3, max }] of days.entries()) {
     const center = x(i);
     const group = svgNode("g", { class: "box-plot-day" });
     if (min === max) {
@@ -356,8 +356,16 @@ export function scoreBoxPlot(days, mean) {
       );
     }
     chart.append(group);
-    return group;
-  });
+  }
+  if (days.length > 1)
+    chart.append(
+      svgNode("polyline", {
+        points: days.map((day, i) => `${x(i)},${y(day.mean)}`).join(" "),
+        class: "box-plot-daily-line",
+      }),
+    );
+  const marker = svgNode("circle", { r: 3.8, class: "box-plot-daily-marker" });
+  chart.append(marker);
   const { indices, format } = dateTicks(days, ({ date }) => date);
   for (const i of indices)
     chart.append(
@@ -385,30 +393,15 @@ export function scoreBoxPlot(days, mean) {
       }),
     ),
   );
-  const detail = el("dl", null, { className: "box-plot-detail" });
-  detail.setAttribute("aria-live", "polite");
-  let selected;
+  const selectedMean = el("span", null, { className: "sr-only" });
+  selectedMean.setAttribute("role", "status");
   const choose = (i) => {
-    selected?.classList.remove("is-selected");
-    selected = groups[i];
-    selected.classList.add("is-selected");
     select.value = String(i);
     guide.setAttribute("x1", x(i));
     guide.setAttribute("x2", x(i));
-    const day = days[i];
-    detail.replaceChildren(
-      ...[
-        ["最低", day.min],
-        ["第1四分位", day.q1],
-        ["中央値", day.median],
-        ["第3四分位", day.q3],
-        ["最高", day.max],
-      ].map(([label, value]) => {
-        const item = el("div");
-        item.append(el("dt", label), el("dd", value.toFixed(3)));
-        return item;
-      }),
-    );
+    marker.setAttribute("cx", x(i));
+    marker.setAttribute("cy", y(days[i].mean));
+    selectedMean.textContent = `${days[i].date.replaceAll("-", "/")}、平均 ${days[i].mean.toFixed(3)}点`;
   };
   select.onchange = () => choose(Number(select.value));
   chart.onclick = (event) => {
@@ -422,7 +415,7 @@ export function scoreBoxPlot(days, mean) {
       ),
     );
   };
-  plot.append(chart, legend, picker, detail);
+  plot.append(chart, legend, picker, selectedMean);
   choose(days.length - 1);
   return plot;
 }

@@ -292,6 +292,8 @@ export function dailyScoreDistributions(songs, performances, category = "all") {
     return {
       date,
       count: scores.length,
+      mean:
+        scores.reduce((sum, score) => sum + score, 0) / (scores.length * 1000),
       min: scores[0] / 1000,
       q1: quantile(0.25),
       median: quantile(0.5),
