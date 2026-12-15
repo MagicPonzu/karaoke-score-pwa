@@ -22,6 +22,7 @@ import {
   button as actionButton,
   section,
   fold,
+  mountFoldAnimation,
   scoreNode,
   compareSongRows,
   latestSinging,
@@ -72,6 +73,7 @@ const analytics = createAnalytics({
 });
 const root = document.querySelector("#app"),
   notice = document.querySelector("#notice");
+mountFoldAnimation(root);
 let state,
   tab = "songs",
   dirty = false,

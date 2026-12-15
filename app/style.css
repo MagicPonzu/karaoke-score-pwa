@@ -678,6 +678,12 @@ body.hidden-preview img.preview {
 details.fold {
   position: relative;
 }
+details.fold-opening {
+  overflow: clip;
+}
+main:has(.fold-opening) {
+  overflow-anchor: none;
+}
 @container (max-width:16em) {
   .song {
     grid-template-columns: minmax(0, 1fr);

@@ -1,6 +1,7 @@
 import { validDate } from "./domain.js";
 import { categoryLabel } from "./categories.js";
 import { compareSingingRecency } from "./preferences.js";
+import { swipeEasing } from "./page-swipe.js";
 export function el(tag, text = null, props = {}) {
   const node = document.createElement(tag);
   if (text !== null) node.textContent = text;
@@ -43,6 +44,52 @@ export function fold(title) {
   const node = el("details", null, { className: "fold" });
   node.append(el("summary", title));
   return node;
+}
+
+export function mountFoldAnimation(parent) {
+  const openings = new WeakMap();
+  parent.addEventListener("click", (event) => {
+    if (
+      event.defaultPrevented ||
+      event.target.closest?.("a, button, input, select, textarea")
+    )
+      return;
+    const summary = event.target.closest?.("summary");
+    const details = summary?.parentElement;
+    if (details?.tagName !== "DETAILS" || details.firstElementChild !== summary)
+      return;
+    openings.get(details)?.();
+    if (
+      details.open ||
+      !details.animate ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return;
+
+    event.preventDefault();
+    const closedHeight = details.getBoundingClientRect().height;
+    details.classList.add("fold-opening");
+    details.open = true;
+    const openHeight = details.getBoundingClientRect().height;
+    const animation = details.animate(
+      [{ height: closedHeight + "px" }, { height: openHeight + "px" }],
+      { duration: 155, easing: swipeEasing },
+    );
+    function stop() {
+      if (openings.get(details) !== stop) return;
+      openings.delete(details);
+      details.classList.remove("fold-opening");
+      details.removeEventListener("toggle", onToggle);
+      animation.cancel();
+    }
+    function onToggle() {
+      if (!details.open) stop();
+    }
+    openings.set(details, stop);
+    details.addEventListener("toggle", onToggle);
+    animation.onfinish = stop;
+    animation.oncancel = stop;
+  });
 }
 
 export function songIdentity(
