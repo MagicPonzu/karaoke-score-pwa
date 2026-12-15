@@ -47,7 +47,7 @@ export function fold(title) {
 }
 
 export function mountFoldAnimation(parent) {
-  const openings = new WeakMap();
+  const transitions = new WeakMap();
   parent.addEventListener("click", (event) => {
     if (
       event.defaultPrevented ||
@@ -58,37 +58,54 @@ export function mountFoldAnimation(parent) {
     const details = summary?.parentElement;
     if (details?.tagName !== "DETAILS" || details.firstElementChild !== summary)
       return;
-    openings.get(details)?.();
+    const previous = transitions.get(details);
+    const open = !(previous?.open ?? details.open);
     if (
-      details.open ||
       !details.animate ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    )
+    ) {
+      if (previous) {
+        event.preventDefault();
+        previous.cancel();
+        details.open = open;
+      }
       return;
+    }
 
     event.preventDefault();
-    const closedHeight = details.getBoundingClientRect().height;
+    const start = details.getBoundingClientRect().height;
+    previous?.cancel();
     details.classList.add("fold-opening");
+    details.open = open;
+    const end = details.getBoundingClientRect().height;
+    // Keep the contents visible while their height is animated on close.
     details.open = true;
-    const openHeight = details.getBoundingClientRect().height;
     const animation = details.animate(
-      [{ height: closedHeight + "px" }, { height: openHeight + "px" }],
-      { duration: 155, easing: swipeEasing },
+      [{ height: start + "px" }, { height: end + "px" }],
+      {
+        duration: Math.min(145, 68 + Math.abs(end - start) * 0.22),
+        easing: swipeEasing,
+        fill: "both",
+      },
     );
-    function stop() {
-      if (openings.get(details) !== stop) return;
-      openings.delete(details);
+    function cancel() {
+      if (transitions.get(details)?.cancel !== cancel) return;
+      transitions.delete(details);
       details.classList.remove("fold-opening");
       details.removeEventListener("toggle", onToggle);
       animation.cancel();
     }
     function onToggle() {
-      if (!details.open) stop();
+      if (!details.open) cancel();
     }
-    openings.set(details, stop);
+    transitions.set(details, { open, cancel });
     details.addEventListener("toggle", onToggle);
-    animation.onfinish = stop;
-    animation.oncancel = stop;
+    animation.onfinish = () => {
+      if (transitions.get(details)?.cancel !== cancel) return;
+      details.open = open;
+      cancel();
+    };
+    animation.oncancel = cancel;
   });
 }
 

@@ -4,8 +4,8 @@ const reducedMotion = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const translate = (distance) => "translateX(" + distance + "px)";
 
-export const swipeEasing = "cubic-bezier(0.25, 0.37, 0.69, 0.79)";
-export const swipeDuration = 155;
+export const swipeEasing = "cubic-bezier(0.14, 0.62, 0.28, 1)";
+export const swipeDuration = 115;
 
 export function shouldAdvanceSwipe(distance, width, elapsed) {
   const travel = Math.abs(distance);
@@ -90,7 +90,7 @@ function createStage(bounds, current) {
     },
     async settle(
       advance,
-      duration = advance && behind && !parallel ? 95 : swipeDuration,
+      duration = advance && behind && !parallel ? 75 : swipeDuration,
     ) {
       const end = advance ? direction * bounds.width : 0;
       if (offset === end || reducedMotion()) {
