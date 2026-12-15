@@ -275,8 +275,33 @@ function dailyRecords(data, preferences, songsById, onDayRecord) {
       Math.abs(dx) >= Math.max(45, width * 0.18);
     const settle = () => {
       if (advance) {
+        const previousScroll = window.scrollY;
+        const shorter = preview.offsetHeight < current.offsetHeight;
         picker.selectedIndex = previewIndex;
         picker.onchange();
+
+        // Use the pre-swipe position even if the browser anchors to a
+        // different element after we replace the day's records.
+        const layoutScroll = window.scrollY;
+        let target = previousScroll;
+        if (shorter) {
+          const lastSong = current.querySelector(".song:last-child");
+          const last = lastSong.getBoundingClientRect();
+          if (last.top + layoutScroll < previousScroll) {
+            const viewportBottom = Math.min(
+              window.visualViewport?.height ?? window.innerHeight,
+              document.querySelector("nav")?.getBoundingClientRect().top ??
+                window.innerHeight,
+            );
+            const boxTop = box.getBoundingClientRect().top;
+            target = Math.min(
+              previousScroll,
+              layoutScroll +
+                Math.max(boxTop - 8, last.bottom - viewportBottom + 8),
+            );
+          }
+        }
+        window.scrollTo({ top: target, behavior: "instant" });
         announcement.textContent = date(picker.value);
       } else resetSwipe();
     };
