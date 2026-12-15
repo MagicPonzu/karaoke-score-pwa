@@ -142,14 +142,26 @@ export function datedTrend(
     );
   }
   const line = [];
+  const provisionalLine = [];
+  let lastLine;
   for (const [i, point] of points.entries()) {
     const { score } = point;
-    if (score === null) continue;
-    const previous = points[i - 1]?.score;
+    if (score === null) {
+      lastLine = undefined;
+      continue;
+    }
+    const previous = points[i - 1];
     const next = points[i + 1]?.score;
     const center = x(axisValue(point));
-    line.push(`${previous == null ? "M" : "L"}${center},${y(score)}`);
-    if (previous == null && next == null)
+    if (previous?.score != null) {
+      const path =
+        point.provisional || previous.provisional ? provisionalLine : line;
+      if (lastLine !== path)
+        path.push(`M${x(axisValue(previous))},${y(previous.score)}`);
+      path.push(`L${center},${y(score)}`);
+      lastLine = path;
+    }
+    if (previous?.score == null && next == null)
       chart.append(
         svgNode("circle", {
           cx: center,
@@ -160,6 +172,13 @@ export function datedTrend(
       );
   }
   chart.append(svgNode("path", { d: line.join(" "), class: "trend-line" }));
+  if (provisionalLine.length)
+    chart.append(
+      svgNode("path", {
+        d: provisionalLine.join(" "),
+        class: "trend-line rating-trend-provisional",
+      }),
+    );
   const { indices, format } = dateTicks(points, ({ date }) => date);
   for (const [labelIndex, i] of indices.entries()) {
     const position =
@@ -205,7 +224,7 @@ export function datedTrend(
     control.setAttribute("aria-valuenow", String(active + 1));
     control.setAttribute(
       "aria-valuetext",
-      `${date.replaceAll("-", "/")}、${score === null ? (count === undefined ? "点数なし" : `対象${count}曲`) : `${unit === "点" ? score.toFixed(3) : score}${unit}`}`,
+      `${date.replaceAll("-", "/")}、${score === null ? (count === undefined ? "点数なし" : `対象${count}曲`) : `${point.provisional ? "暫定 " : ""}${unit === "点" ? score.toFixed(3) : score}${unit}`}`,
     );
     onSelect(point);
   };

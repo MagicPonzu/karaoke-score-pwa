@@ -1328,7 +1328,7 @@ function edit(id, origin = null, suggestedSong = null, draft = null) {
         draft || !p
           ? singingRate(state.songs, state.performances, {
               settings: state.settings,
-            }).score
+            })
           : undefined;
       await commit(saved.data);
       if (draft || !p) analytics.recordAdded();

@@ -12,12 +12,13 @@ import {
 import {
   singingRate,
   singingRateLimit,
-  singingRateVisits,
+  rateFreshnessDays,
   statistics,
   statisticsHistory,
   recordsByDay,
 } from "./statistics.js";
 import { datedTrend } from "./score-trend.js";
+import { today } from "./domain.js";
 import { preferences as personalPreferences } from "./preferences.js";
 import { selectableCategoryFilters } from "./categories.js";
 
@@ -40,7 +41,11 @@ function rankedSong(rank, song, value, onSong) {
 function rateValue(rate) {
   const value = el("div", null, { className: "rating-value" });
   if (rate.score !== null) value.append(scoreNode(rate.score, "rating-score"));
-  else {
+  if (rate.provisional)
+    value.append(
+      el("small", `暫定（${rate.count}曲）`, { className: "muted" }),
+    );
+  if (rate.score === null) {
     value.append(el("strong", `対象 ${rate.count}/${singingRateLimit}曲`));
   }
   return value;
@@ -48,10 +53,20 @@ function rateValue(rate) {
 
 export function singingRateResult(rate, before) {
   const value = rateValue(rate);
-  if (rate.score !== null && before === null)
+  if (
+    rate.count === singingRateLimit &&
+    before &&
+    before.count < singingRateLimit
+  )
+    value.append(el("span", "20曲到達"));
+  else if (rate.score !== null && before?.score === null)
     value.append(el("span", "算出できました"));
-  if (rate.score !== null && typeof before === "number") {
-    const start = Math.round(Number(before.toFixed(3)) * 1000);
+  else if (
+    rate.score !== null &&
+    typeof before?.score === "number" &&
+    rate.provisional === before.provisional
+  ) {
+    const start = Math.round(Number(before.score.toFixed(3)) * 1000);
     const end = Math.round(Number(rate.score.toFixed(3)) * 1000);
     const difference = end - start;
     const up = difference > 0;
@@ -77,8 +92,8 @@ export function singingRateResult(rate, before) {
       const score = value.firstChild;
       score.setAttribute("aria-label", rate.score.toFixed(3));
       score.setAttribute("role", "img");
-      score.firstChild.textContent = before.toFixed(3).split(".")[0];
-      score.lastChild.textContent = "." + before.toFixed(3).split(".")[1];
+      score.firstChild.textContent = before.score.toFixed(3).split(".")[0];
+      score.lastChild.textContent = "." + before.score.toFixed(3).split(".")[1];
       delta.style.opacity = "0";
       let started;
       const frame = (now) => {
@@ -128,12 +143,13 @@ export function rateSuggestions(rate, onSong) {
     const forecast =
       item.forecast === null
         ? "対象 " + item.count + "/20曲"
-        : "予想レート " + item.forecast.toFixed(3);
+        : (item.provisional ? "予想レート（暫定） " : "予想レート ") +
+          item.forecast.toFixed(3);
     info.append(
       el("strong", forecast),
       el(
         "small",
-        (item.singleDay ? "別日にもう一度" : "直近の対象外") +
+        (item.singleDay ? "別日にもう一度" : "現在の採用枠外") +
           " · 前回 " +
           item.assumed.toFixed(3),
       ),
@@ -200,13 +216,13 @@ function dailyRecords(data, preferences, songsById, onDayRecord) {
   return box;
 }
 
-function singingRateHelp() {
+function singingRateHelp(legend) {
   const help = el("div", null, { className: "rating-help" });
-  const bubble = el(
-    "p",
-    `直近${singingRateVisits}回で歌い、別の日にも記録がある曲が対象です。曲一覧と同じ方法で各曲の点数を出し、高い順に${singingRateLimit}曲を平均します。`,
-    { id: "rating-help-text", className: "rating-bubble", hidden: true },
-  );
+  const bubble = el("p", null, {
+    id: "rating-help-text",
+    className: "rating-bubble",
+    hidden: true,
+  });
   const setOpen = (open) => {
     bubble.hidden = !open;
     question.setAttribute("aria-expanded", String(open));
@@ -220,6 +236,7 @@ function singingRateHelp() {
     if (event.key === "Escape") setOpen(false);
   });
   question.addEventListener("blur", () => setOpen(false));
+  bubble.append(legend);
   help.append(question, bubble);
   return help;
 }
@@ -229,15 +246,13 @@ function singingRateSummary(data, onSong) {
     history: true,
     suggestions: true,
     settings: data.settings,
+    asOf: today(),
   });
+  let legacyRate;
+  const explainer = el("small", null, { className: "rating-explainer" });
+  const legend = document.createTextNode("");
   const heading = el("div", null, { className: "rating-heading" });
-  heading.append(
-    el("h2", "歌唱レート"),
-    el("small", "最近歌った曲の上位20曲平均", {
-      className: "rating-explainer",
-    }),
-    singingRateHelp(),
-  );
+  heading.append(el("h2", "歌唱レート"), explainer, singingRateHelp(legend));
   const display = el("div", null, { role: "status" });
   const songs = fold("採用曲");
   const songLabel = songs.firstElementChild;
@@ -248,6 +263,16 @@ function singingRateSummary(data, onSong) {
     if (value.date)
       line.append(el("span", date(value.date), { className: "muted" }));
     display.replaceChildren(line);
+    if (value.count && value.freshCount !== undefined)
+      display.append(
+        el(
+          "small",
+          `直近${rateFreshnessDays}日に歌った曲 ${value.freshCount}/${value.count}曲`,
+          {
+            className: "muted",
+          },
+        ),
+      );
     songs.hidden = !value.rows.length;
     songLabel.textContent = value.score === null ? "対象曲" : "採用曲";
     list.replaceChildren(
@@ -260,14 +285,45 @@ function singingRateSummary(data, onSong) {
   };
   const box = section(heading, display);
   box.className = "rating-panel";
-  if (rate.points.length)
-    box.append(
-      datedTrend(rate.points, { title: "歌唱レートの推移", onSelect: show }),
-    );
-  else show(rate);
-  box.append(songs);
+  const trend = el("div");
+  const picker = el("select", null, { className: "rating-method" });
+  picker.setAttribute("aria-label", "歌唱レートの算出方式");
+  picker.append(
+    el("option", "新方式", { value: "current" }),
+    el("option", "旧方式", { value: "legacy" }),
+  );
   const candidates = rateSuggestions(rate, onSong);
+  const draw = () => {
+    const legacy = picker.value === "legacy";
+    const selected = legacy
+      ? (legacyRate ??= singingRate(data.songs, data.performances, {
+          history: true,
+          settings: data.settings,
+          legacy: true,
+        }))
+      : rate;
+    explainer.textContent = legacy
+      ? "直近5採点日の上位20曲平均"
+      : "最近歌った曲の平均（最大20曲）";
+    legend.textContent = legacy
+      ? "別々の2日以上に採点した曲が対象です。直近5採点日で歌った曲のうち、点数が高い20曲を平均します。"
+      : "別々の2日以上に採点した曲を、最後に歌った日が新しい順に選びます。点数は曲一覧と同じ計算方法です。5曲から暫定表示します。";
+    trend.replaceChildren();
+    if (selected.points.length)
+      trend.append(
+        datedTrend(selected.points, {
+          title: "歌唱レートの推移",
+          onSelect: show,
+        }),
+      );
+    show(selected);
+    if (candidates) candidates.hidden = legacy;
+  };
+  picker.addEventListener("change", draw);
+  if (rate.points.length) box.append(picker, trend);
+  box.append(songs);
   if (candidates) box.append(candidates);
+  draw();
   return box;
 }
 

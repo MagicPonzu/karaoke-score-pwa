@@ -1306,6 +1306,14 @@ input[type="date"]::-webkit-date-and-time-value {
 .rating-trend-control {
   cursor: pointer;
 }
+.rating-method {
+  width: auto;
+  max-width: 100%;
+  margin-top: 0.6rem;
+}
+.rating-trend-provisional {
+  stroke-dasharray: 5 4;
+}
 .rating-trend-guide {
   stroke: var(--sub);
   stroke-dasharray: 3 3;
