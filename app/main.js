@@ -25,6 +25,7 @@ import {
   latestSungDate,
   songIdentity,
   searchKey,
+  lineIcon,
 } from "./ui.js";
 import { createUpdates, createReloadGuard } from "./updates.js";
 import { mountUpdateControls } from "./updates-view.js";
@@ -623,22 +624,9 @@ function review() {
 function importView() {
   edit(null, { kind: "import" });
   const form = root.querySelector("form");
-  const manualHeading = el("h2", "手入力", { tabIndex: -1 });
-  form.prepend(manualHeading);
+  form.prepend(el("h2", "手入力"));
   form.classList.add("manual-entry");
-  const shortcuts = el("div", null, { className: "photo-entry-heading" });
-  shortcuts.append(
-    el("h2", "写真から記録"),
-    button(
-      "手入力へ",
-      () => {
-        manualHeading.scrollIntoView({ block: "start" });
-        manualHeading.focus({ preventScroll: true });
-      },
-      "text-button",
-    ),
-  );
-  const options = section(shortcuts);
+  const options = section(el("h2", "写真から記録"));
   options.className = "photo-entry";
   const photoActions = el("div", null, { className: "photo-actions" });
   const guided = button(
@@ -648,10 +636,19 @@ function importView() {
     },
     "primary",
   );
+  guided.prepend(lineIcon("M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5M8 9h8v6H8z"));
   photoActions.append(guided);
-  for (const [text, source] of [
-    ["カメラで撮る", "cameraEntry"],
-    ["写真を選ぶ", "libraryEntry"],
+  for (const [text, source, icon] of [
+    [
+      "カメラで撮影",
+      "cameraEntry",
+      "M3 7h4l2-3h6l2 3h4v13H3z M15 13a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
+    ],
+    [
+      "写真を選択",
+      "libraryEntry",
+      "M3 5h18v14H3z M3 16l5-5 4 4 3-3 6 6 M17 9h.01",
+    ],
   ]) {
     const input = el("input", null, {
       type: "file",
@@ -669,6 +666,7 @@ function importView() {
       }
     };
     const control = button(text, () => input.click());
+    control.prepend(lineIcon(icon));
     photoActions.append(control, input);
   }
   const feedback = el("p", "", {

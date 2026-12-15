@@ -143,23 +143,14 @@ export function histogram(initialBins, { binWidth, onChange, onError }) {
     const step = [100, 200, 500, 1000, 2000, 5000, 10000, 20000].find(
       (value) => value >= Math.max(binWidth, (endMilli - startMilli) / 6),
     );
-    const marks = [first];
+    const marks = [];
     for (
-      let mark = (Math.floor(startMilli / step) + 1) * step;
-      mark < endMilli;
+      let mark = Math.ceil(startMilli / step) * step;
+      mark <= endMilli;
       mark += step
     )
       marks.push(mark / 1000);
-    if (end > first) marks.push(end);
     for (const mark of marks) {
-      if (
-        mark !== first &&
-        mark !== end &&
-        (((mark - first) / (last - first)) * width <
-          String(first).length * 7 + 12 ||
-          ((end - mark) / (last - first)) * width < String(end).length * 7 + 12)
-      )
-        continue;
       const x =
         end === first
           ? left + width / 2

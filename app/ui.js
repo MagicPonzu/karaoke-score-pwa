@@ -26,6 +26,17 @@ export function section(...children) {
   node.append(...children);
   return node;
 }
+export function lineIcon(path) {
+  const ns = "http://www.w3.org/2000/svg";
+  const icon = document.createElementNS(ns, "svg");
+  icon.setAttribute("viewBox", "0 0 24 24");
+  icon.setAttribute("aria-hidden", "true");
+  icon.setAttribute("focusable", "false");
+  const line = document.createElementNS(ns, "path");
+  line.setAttribute("d", path);
+  icon.append(line);
+  return icon;
+}
 
 export function fold(title) {
   const node = el("details", null, { className: "fold" });

@@ -36,9 +36,39 @@ export function addWeightedScore(totals, score, decay) {
   totals.weight = 1 + decay * totals.weight;
 }
 
-export function average(records, options) {
+export function scoreAccumulator(options) {
   const config = preferences(options);
-  let eligible = records
+  const decay =
+    config.averageMode === "weighted" ? config.previousWeight / 100 : 1;
+  const limit = config.averageMode === "recent" ? config.recentCount : 0;
+  const totals = { sum: 0, weight: 0 };
+  const recent = limit ? [] : null;
+  let index = 0;
+  return {
+    add(scoreMilli) {
+      if (recent) {
+        if (recent.length === limit) {
+          totals.sum -= recent[index];
+          totals.weight--;
+        }
+        recent[index] = scoreMilli;
+        index = (index + 1) % limit;
+        totals.sum += scoreMilli;
+        totals.weight++;
+      } else {
+        addWeightedScore(totals, scoreMilli / 1000, decay);
+      }
+    },
+    get score() {
+      return totals.weight
+        ? totals.sum / totals.weight / (recent ? 1000 : 1)
+        : null;
+    },
+  };
+}
+
+export function average(records, options) {
+  const eligible = records
     .filter(
       (p) =>
         p.status === "confirmed" &&
@@ -52,15 +82,9 @@ export function average(records, options) {
         (a.sameDayOrder || 0) - (b.sameDayOrder || 0) ||
         (a.id || "").localeCompare(b.id || ""),
     );
-  if (config.averageMode === "recent")
-    eligible = eligible.slice(-config.recentCount);
-  const decay =
-    config.averageMode === "weighted" ? config.previousWeight / 100 : 1;
-  const totals = { sum: 0, weight: 0 };
-  for (const p of eligible) {
-    addWeightedScore(totals, p.scoreMilli / 1000, decay);
-  }
-  return totals.weight ? totals.sum / totals.weight : null;
+  const total = scoreAccumulator(options);
+  for (const p of eligible) total.add(p.scoreMilli);
+  return total.score;
 }
 export const empty = () => ({ songs: [], performances: [] });
 export function compact(data) {

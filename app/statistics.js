@@ -1,6 +1,5 @@
-import { addWeightedScore, validDate } from "./domain.js";
+import { scoreAccumulator, validDate } from "./domain.js";
 import { categoryOptions, categoryMatches } from "./categories.js";
-import { preferences } from "./preferences.js";
 
 const isScored = (p) =>
   p.status === "confirmed" &&
@@ -11,10 +10,22 @@ const isScored = (p) =>
 export const singingRateLimit = 20;
 export const singingRateVisits = 5;
 
+function categoryRecords(songs, performances, category) {
+  if (category === "all") return performances;
+  const ids = new Set(
+    songs
+      .filter((song) => categoryMatches(song, category))
+      .map((song) => song.id),
+  );
+  return performances.filter(
+    (p) => ids.has(p.songId) || (category === "none" && !p.songId),
+  );
+}
+
 function rateOf(rows, visit) {
   const ranked = [...rows.values()]
     .filter((row) => row.eligible && visit - row.lastVisit < singingRateVisits)
-    .map(({ song, sum, weight }) => ({ song, score: sum / weight }))
+    .map(({ song, points }) => ({ song, score: points.score }))
     .sort((a, b) => b.score - a.score || a.song.id.localeCompare(b.song.id))
     .slice(0, singingRateLimit);
   const count = ranked.length;
@@ -44,7 +55,6 @@ export function singingRate(
     );
   const rows = new Map();
   const points = [];
-  const decay = preferences(settings).previousWeight / 100;
   let visit = 0;
   let visitDate;
   for (const [index, record] of records.entries()) {
@@ -55,12 +65,16 @@ export function singingRate(
     }
     let row = rows.get(songId);
     if (!row) {
-      row = { song: byId.get(songId), sum: 0, weight: 0, firstDate: sungDate };
+      row = {
+        song: byId.get(songId),
+        points: scoreAccumulator(settings),
+        firstDate: sungDate,
+      };
       rows.set(songId, row);
     }
     row.eligible = sungDate !== row.firstDate;
     row.lastVisit = visit;
-    addWeightedScore(row, scoreMilli / 1000, decay);
+    row.points.add(scoreMilli);
     if (history && records[index + 1]?.sungDate !== sungDate) {
       const rate = rateOf(rows, visit);
       if (rate.score !== null || points.length)
@@ -68,6 +82,33 @@ export function singingRate(
     }
   }
   return { ...rateOf(rows, visit), points };
+}
+
+export function statisticsHistory(songs, performances, category = "all") {
+  const records = categoryRecords(songs, performances, category)
+    .filter((p) => p.sungDate && validDate(p.sungDate))
+    .sort((a, b) => a.sungDate.localeCompare(b.sungDate));
+  const points = [];
+  const knownSongs = new Set();
+  let sum = 0;
+  let scored = 0;
+  for (const [index, record] of records.entries()) {
+    if (record.songId) knownSongs.add(record.songId);
+    if (isScored(record)) {
+      sum += record.scoreMilli;
+      scored++;
+    }
+    if (records[index + 1]?.sungDate !== record.sungDate) {
+      points.push({
+        date: record.sungDate,
+        visit: points.length + 1,
+        mean: scored ? sum / scored / 1000 : null,
+        count: index + 1,
+        songCount: knownSongs.size,
+      });
+    }
+  }
+  return points;
 }
 
 export function scoreHistogram(records, binWidth = 1000) {
@@ -132,13 +173,7 @@ function totals(records) {
 }
 export function statistics(songs, performances, category = "all", binWidth) {
   const selected = songs.filter((song) => categoryMatches(song, category));
-  const ids = new Set(selected.map((song) => song.id));
-  const records = performances.filter(
-    (p) =>
-      category === "all" ||
-      ids.has(p.songId) ||
-      (category === "none" && !p.songId),
-  );
+  const records = categoryRecords(selected, performances, category);
   const bySong = new Map(),
     byMonth = new Map(),
     byArtist = new Map();

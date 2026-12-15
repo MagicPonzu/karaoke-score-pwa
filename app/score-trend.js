@@ -1,5 +1,6 @@
 import { validDate } from "./domain.js";
 import { el, scoreNode } from "./ui.js";
+import { frequencyTicks } from "./histogram.js";
 const ns = "http://www.w3.org/2000/svg";
 const svgNode = (tag, attrs = {}, text = null) => {
   const node = document.createElementNS(ns, tag);
@@ -44,29 +45,32 @@ export function trendScale(points) {
   return {
     min,
     max,
-    ticks: [
-      min,
-      ...Array.from({ length: 101 }, (_, i) => i).filter(
-        (i) => i > min && i < max && i % step === 0,
-      ),
-      max,
-    ],
+    ticks: Array.from(
+      { length: Math.floor(max / step) - Math.ceil(min / step) + 1 },
+      (_, i) => (Math.ceil(min / step) + i) * step,
+    ),
   };
 }
 
-export function singingRateTrend(points, onSelect) {
+export function datedTrend(
+  points,
+  { title, onSelect, calendar = false, unit = "点" },
+) {
   const box = el("div", null, { className: "rating-trend" });
-  const title = el("div", null, { className: "rating-trend-title" });
-  title.append(el("h3", "歌唱レートの推移"));
-  if (points.length > 1) title.append(el("small", "タップで日付を選択"));
-  box.append(title);
-  const first = points[0].visit,
-    last = points.at(-1).visit;
-  const { min, max, ticks } = trendScale(
-    points
-      .filter(({ score }) => score !== null)
-      .map(({ score }) => ({ scoreMilli: score * 1000 })),
-  );
+  if (title) box.append(el("h3", title, { className: "dated-trend-title" }));
+  const axisValue = ({ date, visit }) => (calendar ? Date.parse(date) : visit);
+  const first = axisValue(points[0]),
+    last = axisValue(points.at(-1));
+  const values = points.filter(({ score }) => score !== null);
+  const { min, max, ticks } =
+    unit === "点"
+      ? trendScale(values.map(({ score }) => ({ scoreMilli: score * 1000 })))
+      : (() => {
+          const ticks = frequencyTicks(
+            values.reduce((max, { score }) => Math.max(max, score), 0),
+          );
+          return { min: 0, max: ticks.at(-1), ticks };
+        })();
   const left = 37,
     right = 342,
     top = 12,
@@ -103,15 +107,17 @@ export function singingRateTrend(points, onSelect) {
     );
   }
   const line = [];
-  for (const [i, { visit, score }] of points.entries()) {
+  for (const [i, point] of points.entries()) {
+    const { score } = point;
     if (score === null) continue;
     const previous = points[i - 1]?.score;
     const next = points[i + 1]?.score;
-    line.push(`${previous == null ? "M" : "L"}${x(visit)},${y(score)}`);
+    const center = x(axisValue(point));
+    line.push(`${previous == null ? "M" : "L"}${center},${y(score)}`);
     if (previous == null && next == null)
       chart.append(
         svgNode("circle", {
-          cx: x(visit),
+          cx: center,
           cy: y(score),
           r: 4,
           class: "trend-point",
@@ -128,18 +134,24 @@ export function singingRateTrend(points, onSelect) {
       : Array.from({ length: tickCount }, (_, i) =>
           Math.round((i * (points.length - 1)) / (tickCount - 1)),
         );
-  for (const i of indices) {
-    const { visit, date } = points[i];
+  for (const [labelIndex, i] of indices.entries()) {
+    const position =
+      calendar && first !== last
+        ? first + ((last - first) * labelIndex) / (tickCount - 1)
+        : axisValue(points[i]);
+    const date = calendar
+      ? new Date(position).toISOString().slice(0, 10)
+      : points[i].date;
     chart.append(
       svgNode(
         "text",
         {
-          x: x(visit),
+          x: x(position),
           y: 137,
           "text-anchor":
-            visit === first && visit !== last
+            position === first && position !== last
               ? "start"
-              : visit === last && visit !== first
+              : position === last && position !== first
                 ? "end"
                 : "middle",
           class: "histogram-tick",
@@ -160,16 +172,16 @@ export function singingRateTrend(points, onSelect) {
     tabIndex: 0,
   });
   control.setAttribute("role", "slider");
-  control.setAttribute("aria-label", "歌唱レートを見る日付");
-  control.setAttribute("aria-valuemin", String(first));
-  control.setAttribute("aria-valuemax", String(last));
+  control.setAttribute("aria-label", "推移グラフの日付");
+  control.setAttribute("aria-valuemin", "1");
+  control.setAttribute("aria-valuemax", String(points.length));
   const latest = points.length - 1;
   let active = latest;
   const show = (index) => {
     active = Math.max(0, Math.min(latest, index));
     const point = points[active];
-    const { date, visit, score, count } = point;
-    const center = x(visit);
+    const { date, score, count } = point;
+    const center = x(axisValue(point));
     guide.setAttribute("x1", center);
     guide.setAttribute("x2", center);
     mark.setAttribute("visibility", score === null ? "hidden" : "visible");
@@ -177,10 +189,10 @@ export function singingRateTrend(points, onSelect) {
       mark.setAttribute("cx", center);
       mark.setAttribute("cy", y(score));
     }
-    control.setAttribute("aria-valuenow", String(visit));
+    control.setAttribute("aria-valuenow", String(active + 1));
     control.setAttribute(
       "aria-valuetext",
-      `${date.replaceAll("-", "/")}、${score === null ? `対象${count}曲` : `${score.toFixed(3)}点`}`,
+      `${date.replaceAll("-", "/")}、${score === null ? (count === undefined ? "点数なし" : `対象${count}曲`) : `${unit === "点" ? score.toFixed(3) : score}${unit}`}`,
     );
     onSelect(point);
   };
@@ -188,7 +200,19 @@ export function singingRateTrend(points, onSelect) {
     const bounds = chart.getBoundingClientRect();
     if (!bounds.width) return;
     const position = ((event.clientX - bounds.left) / bounds.width) * 360;
-    show(Math.round(((position - left) / (right - left)) * latest));
+    if (!calendar)
+      show(Math.round(((position - left) / (right - left)) * latest));
+    else {
+      const nearest = points.reduce(
+        (best, point, i) =>
+          Math.abs(x(axisValue(point)) - position) <
+          Math.abs(x(axisValue(points[best])) - position)
+            ? i
+            : best,
+        0,
+      );
+      show(nearest);
+    }
   });
   control.addEventListener("keydown", (event) => {
     let index;
@@ -271,11 +295,8 @@ export function scoreTrend(records) {
         class: "trend-line",
       }),
     );
-  const marks = new Set([0, points.length - 1]);
-  const step = Math.max(1, Math.ceil((points.length - 1) / 5));
-  for (let i = step; i < points.length - 1; i += step)
-    if (x(i) - left >= 28 && left + width - x(i) >= 28) marks.add(i);
-  for (const i of [...marks].sort((a, b) => a - b))
+  const step = frequencyTicks(points.length)[1];
+  for (let i = step - 1; i < points.length; i += step)
     graphic.append(
       svgNode(
         "text",

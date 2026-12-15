@@ -14,8 +14,9 @@ import {
   singingRateLimit,
   singingRateVisits,
   statistics,
+  statisticsHistory,
 } from "./statistics.js";
-import { singingRateTrend } from "./score-trend.js";
+import { datedTrend } from "./score-trend.js";
 import { preferences as personalPreferences } from "./preferences.js";
 import { selectableCategoryFilters } from "./categories.js";
 
@@ -39,12 +40,7 @@ function rateValue(rate) {
   const value = el("div", null, { className: "rating-value" });
   if (rate.score !== null) value.append(scoreNode(rate.score, "rating-score"));
   else {
-    value.append(
-      el("strong", `対象 ${rate.count}/${singingRateLimit}曲`),
-      el("span", `あと${singingRateLimit - rate.count}曲で算出`, {
-        className: "muted",
-      }),
-    );
+    value.append(el("strong", `対象 ${rate.count}/${singingRateLimit}曲`));
   }
   return value;
 }
@@ -77,11 +73,11 @@ export function singingRateResult(rate, before = undefined) {
   return section(el("h2", "歌唱レート"), value);
 }
 
-function singingRateHelp(previousWeight) {
+function singingRateHelp() {
   const help = el("div", null, { className: "rating-help" });
   const bubble = el(
     "p",
-    `直近${singingRateVisits}回（1日1回）で歌い、別の日にも歌った曲が対象です。加重平均の上位${singingRateLimit}曲を平均します。重みは設定と共通（1回前${previousWeight}%）。`,
+    `直近${singingRateVisits}回で歌い、別の日にも記録がある曲が対象です。曲一覧と同じ方法で各曲の点数を出し、高い順に${singingRateLimit}曲を平均します。`,
     { id: "rating-help-text", className: "rating-bubble", hidden: true },
   );
   const setOpen = (open) => {
@@ -106,14 +102,13 @@ function singingRateSummary(data, onSong) {
     history: true,
     settings: data.settings,
   });
-  const { previousWeight } = personalPreferences(data.settings);
   const heading = el("div", null, { className: "rating-heading" });
   heading.append(
     el("h2", "歌唱レート"),
     el("small", "最近歌った曲の上位20曲平均", {
       className: "rating-explainer",
     }),
-    singingRateHelp(previousWeight),
+    singingRateHelp(),
   );
   const display = el("div", null, { role: "status" });
   const songs = fold("採用曲");
@@ -137,10 +132,95 @@ function singingRateSummary(data, onSong) {
   };
   const box = section(heading, display);
   box.className = "rating-panel";
-  if (rate.points.length) box.append(singingRateTrend(rate.points, show));
+  if (rate.points.length)
+    box.append(
+      datedTrend(rate.points, { title: "歌唱レートの推移", onSelect: show }),
+    );
   else show(rate);
   box.append(songs);
   return box;
+}
+
+const metrics = [
+  { key: "mean", label: "平均点", unit: "点" },
+  { key: "count", label: "歌唱回数", unit: "回" },
+  { key: "songCount", label: "歌った曲", unit: "曲" },
+  { key: "days", label: "歌った日数", unit: "日" },
+];
+
+function metricValue(value, unit) {
+  if (unit === "点") return scoreNode(value);
+  const count = el("span", null, { className: "stat-count" });
+  count.append(el("strong", String(value)), el("small", unit));
+  return count;
+}
+
+function metricCards(stats, getHistory, preferences) {
+  const grid = el("div", null, { className: "stats-summary" });
+  const panel = section();
+  panel.id = "stats-history";
+  panel.className = "metric-history";
+  const controls = new Map();
+  let history;
+  const show = (key) => {
+    preferences.metric = key;
+    for (const [id, control] of controls)
+      control.setAttribute("aria-expanded", String(id === key));
+    panel.hidden = !key;
+    panel.replaceChildren();
+    if (!key) return;
+    const { label, unit } = metrics.find((metric) => metric.key === key);
+    panel.append(el("h2", `${label}の推移`));
+    history ??= getHistory();
+    const points = history.map(({ date, visit, [key]: score }) => ({
+      date,
+      visit,
+      score,
+    }));
+    if (!points.some(({ score }) => score !== null)) {
+      panel.append(
+        el("p", "日付のある記録がありません。", { className: "muted" }),
+      );
+      return;
+    }
+    const caption = el("p", null, {
+      role: "status",
+      className: "trend-caption",
+    });
+    panel.append(
+      datedTrend(points, {
+        calendar: key !== "mean",
+        unit,
+        onSelect: ({ date: selected, score }) =>
+          caption.replaceChildren(
+            el("span", date(selected)),
+            metricValue(score, unit),
+          ),
+      }),
+      caption,
+    );
+  };
+  for (const { key, label, unit } of metrics) {
+    const card =
+      key === "days"
+        ? section()
+        : button(
+            "",
+            () => show(preferences.metric === key ? null : key),
+            "metric-button",
+          );
+    if (key !== "days") {
+      controls.set(key, card);
+      card.setAttribute("aria-controls", panel.id);
+    }
+    card.append(
+      el("span", label, { className: "metric-label" }),
+      metricValue(stats[key], unit),
+    );
+    grid.append(card);
+  }
+  show(controls.has(preferences.metric) ? preferences.metric : null);
+  return [grid, panel];
 }
 
 export function mountStatistics(
@@ -232,18 +312,13 @@ export function mountStatistics(
           className: "stats-period",
         }),
       );
-    const grid = el("div", null, { className: "stats-summary" });
-    grid.append(section(el("h2", "平均点"), scoreNode(stats.mean)));
-    for (const [label, value, unit] of [
-      ["歌唱回数", stats.count, "回"],
-      ["歌った曲", stats.songCount, "曲"],
-      ["歌った日数", stats.days, "日"],
-    ]) {
-      const count = el("p", null, { className: "stat-count" });
-      count.append(el("strong", String(value)), el("small", unit));
-      grid.append(section(el("h2", label), count));
-    }
-    content.append(grid);
+    content.append(
+      ...metricCards(
+        stats,
+        () => statisticsHistory(data.songs, data.performances, category.value),
+        preferences,
+      ),
+    );
     if (stats.pending)
       content.append(
         button(`未確認の記録 ${stats.pending}件`, onReview, "text-button"),
