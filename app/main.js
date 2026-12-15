@@ -1243,9 +1243,12 @@ function edit(id, origin = null, suggestedSong = null, draft = null) {
   const memoFields = fold("キー・歌唱メモ");
   memoFields.open = hasSingingMemo(p);
   const shift = el("select", null, { id: "record-key-shift" });
-  shift.append(el("option", "記録しない", { value: "" }));
-  for (let key = -12; key <= 12; key++)
-    shift.append(el("option", keyLabel(key), { value: String(key) }));
+  shift.append(el("option", "—", { value: "" }));
+  for (let key = -12; key <= 12; key++) {
+    const value = String(key);
+    const label = key > 0 ? "+" + value : value.replace("-", "−");
+    shift.append(el("option", label, { value }));
+  }
   shift.value = String(p?.keyShift ?? "");
   const singingNote = el("textarea", null, {
     id: "record-note",
