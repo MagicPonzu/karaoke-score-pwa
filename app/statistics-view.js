@@ -15,6 +15,7 @@ import {
   singingRateVisits,
   statistics,
   statisticsHistory,
+  recordsByDay,
 } from "./statistics.js";
 import { datedTrend } from "./score-trend.js";
 import { preferences as personalPreferences } from "./preferences.js";
@@ -45,32 +46,158 @@ function rateValue(rate) {
   return value;
 }
 
-export function singingRateResult(rate, before = undefined) {
+export function singingRateResult(rate, before) {
   const value = rateValue(rate);
   if (rate.score !== null && before === null)
     value.append(el("span", "算出できました"));
   if (rate.score !== null && typeof before === "number") {
-    const displayedMilli = (score) =>
-      Math.round(Number(score.toFixed(3)) * 1000);
-    const difference = displayedMilli(rate.score) - displayedMilli(before);
-    value.append(
-      el(
-        "strong",
-        difference === 0
-          ? "変化なし"
-          : `${difference > 0 ? "+" : "−"}${(Math.abs(difference) / 1000).toFixed(3)}`,
-        {
-          className:
-            difference > 0
-              ? "rating-gain"
-              : difference < 0
-                ? "rating-loss"
-                : "muted",
-        },
-      ),
+    const start = Math.round(Number(before.toFixed(3)) * 1000);
+    const end = Math.round(Number(rate.score.toFixed(3)) * 1000);
+    const difference = end - start;
+    const up = difference > 0;
+    const amount = (Math.abs(difference) / 1000).toFixed(3);
+    const delta = el(
+      "strong",
+      difference === 0 ? "変化なし" : (up ? "▲ " : "▼ ") + amount,
+      {
+        className:
+          difference === 0 ? "muted" : up ? "rating-gain" : "rating-loss",
+      },
     );
+    if (difference)
+      delta.setAttribute(
+        "aria-label",
+        (up ? "上昇 " : "下降 ") + amount + "点",
+      );
+    value.append(delta);
+    if (
+      difference &&
+      !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    ) {
+      const score = value.firstChild;
+      score.setAttribute("aria-label", rate.score.toFixed(3));
+      score.setAttribute("role", "img");
+      score.firstChild.textContent = before.toFixed(3).split(".")[0];
+      score.lastChild.textContent = "." + before.toFixed(3).split(".")[1];
+      delta.style.opacity = "0";
+      let started;
+      const frame = (now) => {
+        if (!value.isConnected) return;
+        started ??= now;
+        const progress = Math.min(1, (now - started) / 650);
+        const milli = Math.round(
+          start + difference * (1 - (1 - progress) ** 3),
+        );
+        const [integer, fraction] = (milli / 1000).toFixed(3).split(".");
+        score.firstChild.textContent = integer;
+        score.lastChild.textContent = "." + fraction;
+        if (progress < 1) requestAnimationFrame(frame);
+        else {
+          delta.style.opacity = "";
+          delta.animate?.(
+            [
+              {
+                opacity: 0,
+                transform: "translateY(" + (up ? 10 : -10) + "px)",
+              },
+              { opacity: 1, transform: "translateY(0)" },
+            ],
+            { duration: 240, easing: "ease-out" },
+          );
+        }
+      };
+      requestAnimationFrame(frame);
+    }
   }
   return section(el("h2", "歌唱レート"), value);
+}
+
+export function rateSuggestions(rate, onSong) {
+  if (!rate.suggestions?.length) return null;
+  const box = fold("レート採用候補");
+  box.append(
+    el(
+      "p",
+      "次の採点日に前回と同じ点数で歌えた場合の目安。各曲を1曲ずつ試算しています。",
+      { className: "muted" },
+    ),
+  );
+  const list = el("ol", null, { className: "rating-songs" });
+  rate.suggestions.forEach((item, index) => {
+    const info = el("span", null, { className: "suggestion-detail" });
+    const forecast =
+      item.forecast === null
+        ? "対象 " + item.count + "/20曲"
+        : "予想レート " + item.forecast.toFixed(3);
+    info.append(
+      el("strong", forecast),
+      el(
+        "small",
+        (item.singleDay ? "別日にもう一度" : "直近の対象外") +
+          " · 前回 " +
+          item.assumed.toFixed(3),
+      ),
+    );
+    list.append(
+      rankedSong(index + 1, item.song, info, () => onSong(item.song.id)),
+    );
+  });
+  box.append(list);
+  return box;
+}
+
+function dailyRecords(data, preferences, songsById, onDayRecord) {
+  const days = recordsByDay(data.performances);
+  if (!days.length) return null;
+  const box = fold("日付別の記録");
+  box.id = "daily-records";
+  box.open = !!preferences.day;
+  const picker = el("select", null, { id: "record-day" });
+  for (const day of days)
+    picker.append(el("option", date(day.date), { value: day.date }));
+  picker.value = days.some((day) => day.date === preferences.day)
+    ? preferences.day
+    : days[0].date;
+  const summary = el("div");
+  const draw = () => {
+    const day = days.find((item) => item.date === picker.value);
+    const totals = el(
+      "p",
+      day.songCount + "曲・" + day.records.length + "回　平均 ",
+    );
+    totals.append(scoreNode(day.mean, "score-inline"));
+    const list = el("ul", null, { className: "rating-songs" });
+    for (const record of day.records) {
+      const song = songsById.get(record.songId) || {
+        title: record.titleCandidate || "曲名なし",
+        artist: record.artistCandidate || "",
+      };
+      const item = el("li");
+      const row = button(
+        "",
+        () => onDayRecord(record.id, day.date),
+        "daily-row",
+      );
+      const value =
+        record.status === "confirmed"
+          ? scoreNode(record.scoreMilli / 1000, "score-inline")
+          : el("small", "確認待ち");
+      row.append(songIdentity(song), value);
+      item.append(row);
+      list.append(item);
+    }
+    summary.replaceChildren(totals, list);
+  };
+  picker.onchange = () => {
+    preferences.day = picker.value;
+    draw();
+  };
+  box.ontoggle = () => {
+    preferences.day = box.open ? picker.value : "";
+  };
+  draw();
+  box.append(el("label", "歌唱日", { htmlFor: picker.id }), picker, summary);
+  return box;
 }
 
 function singingRateHelp() {
@@ -100,6 +227,7 @@ function singingRateHelp() {
 function singingRateSummary(data, onSong) {
   const rate = singingRate(data.songs, data.performances, {
     history: true,
+    suggestions: true,
     settings: data.settings,
   });
   const heading = el("div", null, { className: "rating-heading" });
@@ -138,6 +266,8 @@ function singingRateSummary(data, onSong) {
     );
   else show(rate);
   box.append(songs);
+  const candidates = rateSuggestions(rate, onSong);
+  if (candidates) box.append(candidates);
   return box;
 }
 
@@ -226,7 +356,15 @@ function metricCards(stats, getHistory, preferences) {
 export function mountStatistics(
   parent,
   data,
-  { onSong, onReview, onAdd, onScoreBinWidthChange, onError, preferences = {} },
+  {
+    onSong,
+    onDayRecord,
+    onReview,
+    onAdd,
+    onScoreBinWidthChange,
+    onError,
+    preferences = {},
+  },
 ) {
   let { scoreBinWidth } = personalPreferences(data.settings);
   const songsById = new Map(data.songs.map((song) => [song.id, song]));
@@ -247,7 +385,10 @@ export function mountStatistics(
   );
   const content = el("div", null, { className: "statistics-content" });
   filter.hidden = !data.performances.length;
-  parent.append(singingRateSummary(data, onSong), filter, content);
+  parent.append(singingRateSummary(data, onSong));
+  const daily = dailyRecords(data, preferences, songsById, onDayRecord);
+  if (daily) parent.append(daily);
+  parent.append(filter, content);
   function table(title, rows, heading = "項目") {
     const wrapper = fold(title);
     const table = el("table", null, { className: "data-table" });

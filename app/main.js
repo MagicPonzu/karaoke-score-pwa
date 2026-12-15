@@ -29,8 +29,12 @@ import {
 } from "./ui.js";
 import { createUpdates, createReloadGuard } from "./updates.js";
 import { mountUpdateControls } from "./updates-view.js";
-import { mountStatistics, singingRateResult } from "./statistics-view.js";
-import { singingRate } from "./statistics.js";
+import {
+  mountStatistics,
+  singingRateResult,
+  rateSuggestions,
+} from "./statistics-view.js";
+import { singingRate, performanceFeedback } from "./statistics.js";
 import {
   categoryLabel,
   categoryMatches,
@@ -274,6 +278,7 @@ function showEditOrigin() {
     resultView(state.performances.find((p) => p.id === origin.id));
   else if (origin?.kind === "review") review();
   else if (origin?.kind === "import") importView();
+  else if (origin?.kind === "day") dataView({ restore: true });
   else backToSongs();
 }
 
@@ -445,6 +450,12 @@ function dataView({ restore = false } = {}) {
     onScoreBinWidthChange: (scoreBinWidth) => settings({ scoreBinWidth }),
     onError: (error) => say(error.message),
     onSong: (id) => openSong(id, "data"),
+    onDayRecord: (id, date) => {
+      dataPreferences.day = date;
+      dataScroll = window.scrollY;
+      dataFocusId = null;
+      edit(id, { kind: "day", id });
+    },
     onReview: () => navigate("review").catch((error) => say(error.message)),
     onAdd: () => navigate("import").catch((error) => say(error.message)),
   });
@@ -467,6 +478,33 @@ function recordScoreLine(prefix, record) {
     document.createTextNode("点"),
   );
   return line;
+}
+
+function keyLabel(shift) {
+  if (shift === 0) return "原キー";
+  return "キー " + (shift > 0 ? "+" + shift : String(shift).replace("-", "−"));
+}
+
+function hasSingingMemo(record) {
+  return !!record && (record.keyShift !== undefined || !!record.note);
+}
+
+function singingMemo(record) {
+  const memo = el("div", null, { className: "singing-memo" });
+  if (record.keyShift !== undefined)
+    memo.append(el("strong", keyLabel(record.keyShift)));
+  if (record.note) memo.append(el("p", record.note));
+  return memo;
+}
+
+function feedbackLabel(feedback) {
+  if (feedback.kind === "first") return "初記録";
+  const delta = feedback.difference;
+  const amount = (Math.abs(delta) / 1000).toFixed(3);
+  if (feedback.kind === "best")
+    return delta === 0 ? "自己ベストタイ" : "自己ベスト +" + amount;
+  if (!delta) return "前回と同点";
+  return "前回比 " + (delta > 0 ? "+" : "−") + amount;
 }
 
 function details(id) {
@@ -498,6 +536,17 @@ function details(id) {
   const note = averageNote(state.settings);
   if (note) averageBox.append(el("small", note, { className: "average-note" }));
   root.append(averageBox);
+  const latestMemo = records.find(hasSingingMemo);
+  if (latestMemo)
+    root.append(
+      section(
+        el("h2", "最近の歌唱メモ"),
+        el("small", latestMemo.sungDate?.replaceAll("-", "/") || "日付なし", {
+          className: "muted",
+        }),
+        singingMemo(latestMemo),
+      ),
+    );
   root.append(scoreTrend(records));
   const title = el("h2", `歌唱記録 ${records.length}回`, {
     className: "history-heading",
@@ -527,6 +576,7 @@ function details(id) {
     if (p.reviewReasons.length)
       date.append(el("small", "確認待ち", { className: "review-tag" }));
     row.append(date, points, editButton);
+    if (hasSingingMemo(p)) row.append(singingMemo(p));
     history.append(row);
   }
   root.append(history);
@@ -806,7 +856,14 @@ function showPhoto() {
 }
 function resultView(
   p,
-  { previousRate, elapsed, timedOut, unsupported = false, layout = "" } = {},
+  {
+    previousRate,
+    newRecord = false,
+    elapsed,
+    timedOut,
+    unsupported = false,
+    layout = "",
+  } = {},
 ) {
   heading("保存完了");
   const card = section(
@@ -861,6 +918,14 @@ function resultView(
         className: "category category-" + (song.category || "none"),
       }),
     );
+  if (newRecord) {
+    const feedback = performanceFeedback(p, state.performances);
+    if (feedback)
+      card.append(
+        el("strong", feedbackLabel(feedback), { className: "record-feedback" }),
+      );
+  }
+  if (hasSingingMemo(p)) card.append(singingMemo(p));
   root.append(card);
   if (p.reviewReasons.length)
     root.append(el("p", explain(p), { className: "error" }));
@@ -951,15 +1016,32 @@ function resultView(
         "text-button",
       ),
     );
+  if (p.sungDate)
+    actions.append(
+      button(
+        "この日の記録",
+        async () => {
+          if (!(await leave())) return;
+          dataPreferences.day = p.sungDate;
+          tab = "data";
+          songOrigin = "data";
+          render();
+          const daily = document.getElementById("daily-records");
+          daily?.querySelector("summary").focus();
+          daily?.scrollIntoView();
+        },
+        "text-button",
+      ),
+    );
   root.append(actions);
-  root.append(
-    singingRateResult(
-      singingRate(state.songs, state.performances, {
-        settings: state.settings,
-      }),
-      previousRate,
-    ),
-  );
+  const rate = singingRate(state.songs, state.performances, {
+    settings: state.settings,
+    suggestions: true,
+  });
+  const rating = singingRateResult(rate, previousRate);
+  const candidates = rateSuggestions(rate, (id) => openSong(id));
+  if (candidates) rating.append(candidates);
+  root.append(rating);
 }
 
 function edit(id, origin = null, suggestedSong = null, draft = null) {
@@ -1158,6 +1240,30 @@ function edit(id, origin = null, suggestedSong = null, draft = null) {
         }),
       );
   } else showPhoto();
+  const memoFields = fold("キー・歌唱メモ");
+  memoFields.open = hasSingingMemo(p);
+  const shift = el("select", null, { id: "record-key-shift" });
+  shift.append(el("option", "記録しない", { value: "" }));
+  for (let key = -12; key <= 12; key++)
+    shift.append(el("option", keyLabel(key), { value: String(key) }));
+  shift.value = String(p?.keyShift ?? "");
+  const singingNote = el("textarea", null, {
+    id: "record-note",
+    maxLength: 500,
+    rows: 2,
+    placeholder: "例：原キーだとサビの高音が出しづらい",
+  });
+  singingNote.value = p?.note ?? "";
+  shift.onchange = singingNote.oninput = () => {
+    dirty = true;
+  };
+  memoFields.append(
+    el("label", "キー", { htmlFor: shift.id }),
+    shift,
+    el("label", "歌唱メモ", { htmlFor: singingNote.id }),
+    singingNote,
+  );
+  form.append(memoFields);
   const cancel = button("キャンセル", async () => {
     if (saving) return;
     if (draft) {
@@ -1184,6 +1290,8 @@ function edit(id, origin = null, suggestedSong = null, draft = null) {
       const input = Object.fromEntries(
         Object.entries(fields).map(([k, v]) => [k, v.value]),
       );
+      input.keyShift = shift.value;
+      input.note = singingNote.value;
       input.title = knownSongTitle(state.songs, input.title, input.artist);
       fields.title.value = input.title;
       const invalid = recordInputErrors(input, fields.date.validity.badInput);
@@ -1228,14 +1336,14 @@ function edit(id, origin = null, suggestedSong = null, draft = null) {
         resultDraft = null;
         release();
         editOrigin = null;
-        resultView(saved.record, { previousRate });
+        resultView(saved.record, { previousRate, newRecord: true });
         return;
       }
       say("保存しました。");
       if (preview && id === ephemeralId) resultView(saved.record);
       else if (!p) {
         release();
-        resultView(saved.record, { previousRate });
+        resultView(saved.record, { previousRate, newRecord: true });
       } else if (editOrigin?.kind === "song") {
         release();
         if (saved.record.songId) details(saved.record.songId);

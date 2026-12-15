@@ -31,6 +31,10 @@ export function scoreValue(v) {
     throw Error("点数は0〜100、小数3桁までで入力してください。");
   return Math.round(Number(v) * 1000);
 }
+export function validKeyShift(value) {
+  return Number.isInteger(value) && value >= -12 && value <= 12;
+}
+
 export function addWeightedScore(totals, score, decay) {
   totals.sum = score + decay * totals.sum;
   totals.weight = 1 + decay * totals.weight;
@@ -134,6 +138,20 @@ export function saveRecord(
   if (date && !validDate(date)) throw Error("実在する日付を入力してください。");
   if (input.category !== undefined && !validCategory(input.category))
     throw Error("カテゴリを選び直してください。");
+  if (input.keyShift !== undefined) {
+    const shift = input.keyShift === "" ? null : Number(input.keyShift);
+    if (shift !== null && !validKeyShift(shift))
+      throw Error("キーは−12〜＋12から選んでください。");
+    if (shift === null) delete p.keyShift;
+    else p.keyShift = shift;
+  }
+  if (input.note !== undefined) {
+    const note = input.note.trim();
+    if (note.length > 500)
+      throw Error("歌唱メモは500文字以内で入力してください。");
+    if (note) p.note = note;
+    else delete p.note;
+  }
   p.scoreMilli = scoreValue(input.score);
   p.sungDate = date;
   p.titleCandidate = title || null;
@@ -299,6 +317,9 @@ export function validateBackup(b) {
         p.sameDayOrder === null ||
         (Number.isInteger(p.sameDayOrder) && p.sameDayOrder > 0)
       ) ||
+      (p.keyShift !== undefined && !validKeyShift(p.keyShift)) ||
+      (p.note !== undefined &&
+        (typeof p.note !== "string" || p.note.length > 500)) ||
       !["confirmed", "needsReview"].includes(p.status) ||
       !Array.isArray(p.reviewReasons) ||
       new Set(p.reviewReasons).size !== p.reviewReasons.length ||
@@ -383,7 +404,9 @@ export function validateBackup(b) {
           "duplicateResolution",
           "sourceHash",
           "parserVersion",
-        ].map((k) => [k, p[k]]),
+        ]
+          .concat(["keyShift", "note"].filter((k) => p[k] !== undefined))
+          .map((k) => [k, p[k]]),
       ),
     );
   }
