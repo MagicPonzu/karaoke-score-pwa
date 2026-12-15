@@ -10,8 +10,6 @@ const isScored = (p) =>
 
 export const singingRateLimit = 20;
 export const provisionalRateMinimum = 5;
-export const rateFreshnessDays = 90;
-const legacyRateVisits = 5;
 const byRateScore = (a, b) =>
   b.score - a.score || a.song.id.localeCompare(b.song.id);
 
@@ -69,59 +67,38 @@ function categoryRecords(songs, performances, category) {
   );
 }
 
-function rankScores(scores, legacy, asOf) {
+function rankScores(scores) {
   const ranked = scores
-    .sort(
-      legacy
-        ? byRateScore
-        : (a, b) => b.lastDate.localeCompare(a.lastDate) || byRateScore(a, b),
-    )
+    .sort((a, b) => b.lastDate.localeCompare(a.lastDate) || byRateScore(a, b))
     .slice(0, singingRateLimit);
   const count = ranked.length;
-  const minimum = legacy ? singingRateLimit : provisionalRateMinimum;
   const score =
-    count >= minimum
+    count >= provisionalRateMinimum
       ? ranked.reduce((sum, row) => sum + row.score, 0) / count
       : null;
-  if (legacy)
-    return {
-      score,
-      count,
-      rows: ranked.map(({ song, score }) => ({ song, score })),
-    };
-  const end = Date.parse(asOf);
   return {
     score,
     count,
     provisional: score !== null && count < singingRateLimit,
-    ...(asOf && {
-      freshCount: ranked.filter(({ lastDate }) => {
-        const age = end - Date.parse(lastDate);
-        return age >= 0 && age < rateFreshnessDays * 86400000;
-      }).length,
-    }),
     rows: ranked,
   };
 }
 
-function rateOf(rows, visit, legacy, asOf) {
+function rateOf(rows) {
   const scores = [...rows.values()]
-    .filter(
-      (row) =>
-        row.eligible && (!legacy || visit - row.lastVisit < legacyRateVisits),
-    )
+    .filter((row) => row.eligible)
     .map(({ song, points, lastDate }) => ({
       song,
       score: points.score,
       lastDate,
     }));
-  return rankScores(scores, legacy, asOf);
+  return rankScores(scores);
 }
 
 export function singingRate(
   songs,
   performances,
-  { history = false, suggestions = false, settings, legacy = false, asOf } = {},
+  { history = false, suggestions = false, settings } = {},
 ) {
   const byId = new Map(songs.map((song) => [song.id, song]));
   const records = performances
@@ -148,23 +125,22 @@ export function singingRate(
         song: byId.get(songId),
         points: scoreAccumulator(settings),
         firstDate: sungDate,
-        ...(suggestions && !legacy ? { scores: [] } : {}),
+        ...(suggestions ? { scores: [] } : {}),
       };
       rows.set(songId, row);
     }
     row.eligible = sungDate !== row.firstDate;
-    row.lastVisit = visit;
     row.lastDate = sungDate;
     row.points.add(scoreMilli);
     row.scores?.push(scoreMilli);
     if (history && records[index + 1]?.sungDate !== sungDate) {
-      const rate = rateOf(rows, visit, legacy, sungDate);
+      const rate = rateOf(rows);
       if (rate.score !== null || points.length)
         points.push({ date: sungDate, visit, ...rate });
     }
   }
-  const rate = rateOf(rows, visit, legacy, asOf ?? visitDate);
-  if (suggestions && !legacy)
+  const rate = rateOf(rows);
+  if (suggestions)
     rate.suggestions = visitDate
       ? nextRateSuggestions(rows, rate, visitDate, settings)
       : [];
@@ -184,13 +160,10 @@ function nextRateSuggestions(rows, baseline, visitDate, settings) {
     for (const score of row.scores) points.add(score);
     const assumed = row.scores.at(-1);
     points.add(assumed);
-    const forecast = rankScores(
-      [
-        ...baseline.rows,
-        { song: row.song, score: points.score, lastDate: nextDate },
-      ],
-      false,
-    );
+    const forecast = rankScores([
+      ...baseline.rows,
+      { song: row.song, score: points.score, lastDate: nextDate },
+    ]);
     const gain =
       baseline.score !== null &&
       forecast.score !== null &&

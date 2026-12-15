@@ -89,10 +89,9 @@ function dateTick(x, y, position, first, last, label) {
 
 export function datedTrend(
   points,
-  { title, onSelect, calendar = false, unit = "点" },
+  { label, onSelect, calendar = false, unit = "点" },
 ) {
   const box = el("div", null, { className: "rating-trend" });
-  if (title) box.append(el("h3", title, { className: "dated-trend-title" }));
   const axisValue = ({ date, visit }) => (calendar ? Date.parse(date) : visit);
   const first = axisValue(points[0]),
     last = axisValue(points.at(-1));
@@ -204,7 +203,7 @@ export function datedTrend(
     tabIndex: 0,
   });
   control.setAttribute("role", "slider");
-  control.setAttribute("aria-label", "推移グラフの日付");
+  control.setAttribute("aria-label", `${label}グラフの日付`);
   control.setAttribute("aria-valuemin", "1");
   control.setAttribute("aria-valuemax", String(points.length));
   const latest = points.length - 1;
@@ -266,8 +265,6 @@ export function datedTrend(
 
 export function scoreTrend(records) {
   const box = el("section", null, { className: "score-trend" });
-  const heading = el("h2", "点数の推移");
-  box.append(heading);
   const points = scoreSeries(records);
   if (!points.length) {
     box.append(

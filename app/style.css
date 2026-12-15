@@ -1182,10 +1182,6 @@ input[type="date"]::-webkit-date-and-time-value {
 .score-trend {
   padding: 0.8rem;
 }
-.score-trend h2 {
-  font-size: 0.95rem;
-  margin-bottom: 0.35rem;
-}
 .trend-svg {
   display: block;
   width: 100%;
@@ -1296,20 +1292,11 @@ input[type="date"]::-webkit-date-and-time-value {
   border-top: 1px solid var(--line);
   background: var(--panel);
 }
-.dated-trend-title {
-  margin: 0.8rem 0 0.3rem;
-  font-size: 0.95rem;
-}
 .rating-trend .trend-svg {
   aspect-ratio: 360 / 145;
 }
 .rating-trend-control {
   cursor: pointer;
-}
-.rating-method {
-  width: auto;
-  max-width: 100%;
-  margin-top: 0.6rem;
 }
 .rating-trend-provisional {
   stroke-dasharray: 5 4;
