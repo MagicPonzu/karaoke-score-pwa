@@ -373,7 +373,7 @@ nav {
   bottom: 0;
   width: 100%;
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0.2rem;
   padding: 0.35rem max(0.5rem, calc((100vw - 46rem) / 2))
     calc(0.35rem + env(safe-area-inset-bottom));
@@ -1460,13 +1460,36 @@ details.settings-group[open] {
   box-sizing: border-box;
   font: inherit;
 }
-#daily-records {
-  scroll-margin-top: 1rem;
+.daily-records {
+  touch-action: pan-y pinch-zoom;
+}
+.daily-totals {
+  padding-bottom: 0.65rem;
+  text-align: center;
+}
+.daily-score-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.35rem;
+  color: var(--blue);
+}
+.daily-score {
+  font-size: clamp(2.75rem, 9vw, 4rem);
+  line-height: 1.1;
+}
+.daily-list-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 1rem 0 0.35rem;
+}
+.daily-list-heading h2 {
+  margin: 0;
 }
 .daily-swipe {
   position: relative;
   overflow: hidden;
-  touch-action: pan-y pinch-zoom;
 }
 .daily-day {
   display: flow-root;

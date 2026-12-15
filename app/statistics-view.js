@@ -15,7 +15,6 @@ import {
   statistics,
   statisticsHistory,
   dailyScoreDistributions,
-  recordsByDay,
 } from "./statistics.js";
 import { datedTrend, scoreBoxPlot } from "./score-trend.js";
 import { preferences as personalPreferences } from "./preferences.js";
@@ -150,212 +149,6 @@ export function rateSuggestions(rate, onSong) {
   return box;
 }
 
-function dailyRecords(data, preferences, songsById, onDayRecord) {
-  const days = recordsByDay(data.performances);
-  if (!days.length) return null;
-  const box = fold("日付別の記録");
-  box.id = "daily-records";
-  box.open = !!preferences.day;
-  const picker = el("select", null, { id: "record-day" });
-  for (const day of days)
-    picker.append(el("option", date(day.date), { value: day.date }));
-  picker.value = days.some((day) => day.date === preferences.day)
-    ? preferences.day
-    : days[0].date;
-  const summary = el("div", null, { className: "daily-swipe" });
-  const announcement = el("span", "", { className: "sr-only", role: "status" });
-  const panelFor = (index) => {
-    const day = days[index];
-    const panel = el("div", null, { className: "daily-day" });
-    const totals = el("p", day.songCount + "曲　平均 ");
-    totals.append(scoreNode(day.mean, "score-inline"));
-    const list = el("div", null, { className: "song-list" });
-    for (const record of day.records) {
-      const song = songsById.get(record.songId) || {
-        title: record.titleCandidate || "曲名なし",
-        artist: record.artistCandidate || "",
-      };
-      const row = button("", () => onDayRecord(record.id, day.date), "song");
-      const values = el("span", null, { className: "song-values" });
-      values.append(
-        record.status === "confirmed"
-          ? scoreNode(record.scoreMilli / 1000)
-          : el("small", "確認待ち"),
-      );
-      row.append(songIdentity(song, { showCategory: true }), values);
-      list.append(row);
-    }
-    panel.append(totals, list);
-    return panel;
-  };
-  let current;
-  let preview;
-  let previewIndex;
-  let animations = [];
-  const resetSwipe = () => {
-    for (const animation of animations) animation.cancel();
-    animations = [];
-    if (current) current.style.transform = "";
-    preview?.remove();
-    preview = null;
-    previewIndex = null;
-  };
-  const draw = () => {
-    resetSwipe();
-    current = panelFor(picker.selectedIndex);
-    summary.replaceChildren(current);
-  };
-  picker.onchange = () => {
-    preferences.day = picker.value;
-    draw();
-  };
-  box.ontoggle = () => {
-    preferences.day = box.open ? picker.value : "";
-  };
-  const translate = (distance) => "translateX(" + distance + "px)";
-  const placePreview = (index) => {
-    if (index === previewIndex) return;
-    preview?.remove();
-    preview = days[index] ? panelFor(index) : null;
-    previewIndex = index;
-    if (preview) {
-      preview.classList.add("daily-preview");
-      preview.inert = true;
-      summary.append(preview);
-    }
-  };
-  let touchStart;
-  let swiped = false;
-  summary.onpointerdown = (event) => {
-    if (!event.isPrimary || animations.length) return;
-    swiped = false;
-    if (event.pointerType === "touch")
-      touchStart = {
-        id: event.pointerId,
-        x: event.clientX,
-        y: event.clientY,
-        width: summary.clientWidth,
-      };
-  };
-  summary.onpointercancel = (event) => {
-    if (touchStart?.id !== event.pointerId) return;
-    touchStart = null;
-    resetSwipe();
-  };
-  summary.onpointermove = (event) => {
-    if (touchStart?.id !== event.pointerId) return;
-    const dx = event.clientX - touchStart.x;
-    const dy = event.clientY - touchStart.y;
-    if (!swiped) {
-      if (Math.abs(dy) >= 8 && Math.abs(dy) > Math.abs(dx)) {
-        touchStart = null;
-        return;
-      }
-      if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
-      swiped = true;
-    }
-    const direction = dx > 0 ? -1 : 1;
-    placePreview(picker.selectedIndex - direction);
-    const width = touchStart.width;
-    const distance = preview
-      ? Math.max(-width, Math.min(width, dx))
-      : Math.max(-30, Math.min(30, dx * 0.24));
-    current.style.transform = translate(distance);
-    if (preview)
-      preview.style.transform = translate(direction * width + distance);
-  };
-  summary.onpointerup = (event) => {
-    if (touchStart?.id !== event.pointerId) return;
-    const { x, width } = touchStart;
-    touchStart = null;
-    if (!swiped) return;
-    const dx = event.clientX - x;
-    const direction = dx > 0 ? -1 : 1;
-    const advance =
-      preview &&
-      previewIndex === picker.selectedIndex - direction &&
-      Math.abs(dx) >= Math.max(45, width * 0.18);
-    const settle = () => {
-      if (advance) {
-        const previousScroll = window.scrollY;
-        const shorter = preview.offsetHeight < current.offsetHeight;
-        picker.selectedIndex = previewIndex;
-        picker.onchange();
-
-        // Use the pre-swipe position even if the browser anchors to a
-        // different element after we replace the day's records.
-        const layoutScroll = window.scrollY;
-        let target = previousScroll;
-        if (shorter) {
-          const lastSong = current.querySelector(".song:last-child");
-          const last = lastSong.getBoundingClientRect();
-          if (last.top + layoutScroll < previousScroll) {
-            const viewportBottom = Math.min(
-              window.visualViewport?.height ?? window.innerHeight,
-              document.querySelector("nav")?.getBoundingClientRect().top ??
-                window.innerHeight,
-            );
-            const boxTop = box.getBoundingClientRect().top;
-            target = Math.min(
-              previousScroll,
-              layoutScroll +
-                Math.max(boxTop - 8, last.bottom - viewportBottom + 8),
-            );
-          }
-        }
-        window.scrollTo({ top: target, behavior: "instant" });
-        announcement.textContent = date(picker.value);
-      } else resetSwipe();
-    };
-    if (
-      !current.animate ||
-      globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches
-    ) {
-      settle();
-      return;
-    }
-    const timing = { duration: 180, easing: "ease-out", fill: "forwards" };
-    const motion = current.animate(
-      [
-        { transform: current.style.transform },
-        { transform: translate(advance ? -direction * width : 0) },
-      ],
-      timing,
-    );
-    animations.push(motion);
-    motion.onfinish = settle;
-    if (preview) {
-      const side = picker.selectedIndex - previewIndex;
-      animations.push(
-        preview.animate(
-          [
-            { transform: preview.style.transform },
-            { transform: translate(advance ? 0 : side * width) },
-          ],
-          timing,
-        ),
-      );
-    }
-  };
-  summary.addEventListener(
-    "click",
-    (event) => {
-      if (!swiped || !event.detail) return;
-      event.preventDefault();
-      event.stopPropagation();
-    },
-    { capture: true },
-  );
-  draw();
-  box.append(
-    el("label", "歌唱日", { htmlFor: picker.id }),
-    picker,
-    summary,
-    announcement,
-  );
-  return box;
-}
-
 function singingRateHelp() {
   const help = el("div", null, { className: "rating-help" });
   const bubble = el(
@@ -477,7 +270,7 @@ function metricCards(stats, { getHistory, getDistributions }, preferences) {
     if (!key) return;
     if (key === "mean") {
       distributions ??= getDistributions();
-      panel.append(scoreBoxPlot(distributions, stats.mean));
+      panel.append(scoreBoxPlot(distributions, stats.mean).element);
       return;
     }
     const { label, unit } = metrics.find((metric) => metric.key === key);
@@ -537,15 +330,7 @@ function metricCards(stats, { getHistory, getDistributions }, preferences) {
 export function mountStatistics(
   parent,
   data,
-  {
-    onSong,
-    onDayRecord,
-    onReview,
-    onAdd,
-    onScoreBinWidthChange,
-    onError,
-    preferences = {},
-  },
+  { onSong, onReview, onAdd, onScoreBinWidthChange, onError, preferences = {} },
 ) {
   let { scoreBinWidth } = personalPreferences(data.settings);
   const songsById = new Map(data.songs.map((song) => [song.id, song]));
@@ -567,7 +352,6 @@ export function mountStatistics(
   const content = el("div", null, { className: "statistics-content" });
   filter.hidden = !data.performances.length;
   parent.append(singingRateSummary(data, onSong));
-  const daily = dailyRecords(data, preferences, songsById, onDayRecord);
   parent.append(filter, content);
   function table(title, rows, heading = "項目") {
     const wrapper = fold(title);
@@ -625,7 +409,6 @@ export function mountStatistics(
               category.focus({ preventScroll: true });
             }),
       );
-      if (daily) content.append(daily);
       return;
     }
     if (stats.firstDate)
@@ -740,7 +523,6 @@ export function mountStatistics(
     );
     content.append(
       distribution,
-      ...(daily ? [daily] : []),
       artists,
       categories,
       table(

@@ -259,11 +259,13 @@ export function datedTrend(
   return box;
 }
 
-export function scoreBoxPlot(days, mean) {
+export function scoreBoxPlot(days, mean, { onSelect } = {}) {
   if (!days.length)
-    return el("p", "日付と確認済みの点数がある記録がありません。", {
-      className: "muted",
-    });
+    return {
+      element: el("p", "日付と確認済みの点数がある記録がありません。", {
+        className: "muted",
+      }),
+    };
 
   const plot = el("div", null, { className: "score-box-plot" });
   const chart = svgNode("svg", {
@@ -383,41 +385,56 @@ export function scoreBoxPlot(days, mean) {
     id: "score-box-plot-mean",
     className: "box-plot-legend",
   });
-  const select = el("select", null, { id: "score-box-plot-day" });
-  const picker = el("div", null, { className: "quick-filter" });
-  picker.append(el("label", "歌唱日", { htmlFor: select.id }), select);
-  days.forEach(({ date, count }, i) =>
-    select.append(
-      el("option", `${date.replaceAll("-", "/")}（${count}回）`, {
-        value: String(i),
-      }),
-    ),
-  );
-  const selectedMean = el("span", null, { className: "sr-only" });
-  selectedMean.setAttribute("role", "status");
+  plot.append(chart, legend);
   const choose = (i) => {
-    select.value = String(i);
+    const visibility = i === -1 ? "hidden" : "visible";
+    guide.setAttribute("visibility", visibility);
+    marker.setAttribute("visibility", visibility);
+    if (i === -1) return;
     guide.setAttribute("x1", x(i));
     guide.setAttribute("x2", x(i));
     marker.setAttribute("cx", x(i));
     marker.setAttribute("cy", y(days[i].mean));
-    selectedMean.textContent = `${days[i].date.replaceAll("-", "/")}、平均 ${days[i].mean.toFixed(3)}点`;
   };
-  select.onchange = () => choose(Number(select.value));
+  let selectPoint = onSelect ? (i) => onSelect(days[i].date) : null;
+  if (!onSelect) {
+    const select = el("select", null, { id: "score-box-plot-day" });
+    const picker = el("div", null, { className: "quick-filter" });
+    picker.append(el("label", "歌唱日", { htmlFor: select.id }), select);
+    days.forEach(({ date, count }, i) =>
+      select.append(
+        el("option", `${date.replaceAll("-", "/")}（${count}回）`, {
+          value: String(i),
+        }),
+      ),
+    );
+    const selectedMean = el("span", null, {
+      className: "sr-only",
+      role: "status",
+    });
+    selectPoint = (i) => {
+      choose(i);
+      select.value = String(i);
+      selectedMean.textContent = `${days[i].date.replaceAll("-", "/")}、平均 ${days[i].mean.toFixed(3)}点`;
+    };
+    select.onchange = () => selectPoint(Number(select.value));
+    plot.append(picker, selectedMean);
+    selectPoint(days.length - 1);
+  }
   chart.onclick = (event) => {
     const { left: start, width } = chart.getBoundingClientRect();
     if (!width) return;
     const position = ((event.clientX - start) / width) * 360;
-    choose(
-      Math.max(
-        0,
-        Math.min(days.length - 1, Math.floor((position - left) / step)),
-      ),
+    const i = Math.max(
+      0,
+      Math.min(days.length - 1, Math.floor((position - left) / step)),
     );
+    selectPoint(i);
   };
-  plot.append(chart, legend, picker, selectedMean);
-  choose(days.length - 1);
-  return plot;
+  return {
+    element: plot,
+    selectDate: (date) => choose(days.findIndex((day) => day.date === date)),
+  };
 }
 
 export function scoreTrend(records) {

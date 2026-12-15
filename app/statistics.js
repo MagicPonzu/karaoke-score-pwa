@@ -12,6 +12,14 @@ const isScored = (p) =>
   p.scoreMilli >= 0 &&
   p.scoreMilli <= 100000;
 
+const meanOfScores = (scored) =>
+  scored.length
+    ? scored.reduce((sum, p) => sum + p.scoreMilli, 0) / scored.length / 1000
+    : null;
+
+export const confirmedScoreMean = (records) =>
+  meanOfScores(records.filter(isScored));
+
 export const singingRateLimit = 10;
 const recentRateVisits = 5;
 export const provisionalRateMinimum = 5;
@@ -50,19 +58,13 @@ export function recordsByDay(performances) {
   return [...days]
     .sort(([a], [b]) => b.localeCompare(a))
     .map(([date, records]) => {
-      const scored = records.filter(isScored);
       const songCount = new Set(records.map((p) => p.songId).filter(Boolean))
         .size;
-      const mean = scored.length
-        ? scored.reduce((total, p) => total + p.scoreMilli, 0) /
-          scored.length /
-          1000
-        : null;
       return {
         date,
         records: records.sort((a, b) => compareAddedOrder(b, a)),
         songCount,
-        mean,
+        mean: confirmedScoreMean(records),
       };
     });
 }
@@ -349,9 +351,7 @@ function totals(records) {
   return {
     count: records.length,
     scoreCount: scored.length,
-    mean: scored.length
-      ? scored.reduce((sum, p) => sum + p.scoreMilli, 0) / scored.length / 1000
-      : null,
+    mean: meanOfScores(scored),
     max: ranked.length ? ranked[0].scoreMilli / 1000 : null,
     min: ranked.length ? ranked.at(-1).scoreMilli / 1000 : null,
     highest: ranked[0] || null,

@@ -2,6 +2,7 @@ import { startAutoUpdates } from "./auto-updates.js";
 import { createAnalytics } from "./analytics.js";
 import { MEASUREMENT_ID } from "./analytics-config.js";
 import { scoreTrend } from "./score-trend.js";
+import { mountDailyRecords } from "./daily-records-view.js";
 import {
   average,
   saveRecord,
@@ -89,6 +90,9 @@ let state,
   nameObservations = null,
   cameraSession = null;
 const dataPreferences = { category: "all", query: "", sort: "count" };
+let dailyDate,
+  dailyScroll = 0,
+  dailyFocusId = null;
 let dataScroll = 0,
   dataFocusId = null;
 let noticeTimer;
@@ -236,6 +240,7 @@ function render() {
   renderNav();
   ({
     songs,
+    daily: dailyView,
     import: importView,
     data: dataView,
     review,
@@ -279,7 +284,7 @@ function showEditOrigin() {
     resultView(state.performances.find((p) => p.id === origin.id));
   else if (origin?.kind === "review") review();
   else if (origin?.kind === "import") importView();
-  else if (origin?.kind === "day") dataView({ restore: true });
+  else if (origin?.kind === "day") dailyView({ restore: true });
   else backToSongs();
 }
 
@@ -444,6 +449,35 @@ function songs({ restore = false } = {}) {
     });
 }
 
+function dailyView({ restore = false } = {}) {
+  heading("日付別の記録", { scroll: !restore });
+  mountDailyRecords(root, state, {
+    selectedDate: dailyDate,
+    onSelect: (date) => {
+      dailyDate = date;
+    },
+    onRecord: (id) => {
+      dailyScroll = window.scrollY;
+      dailyFocusId = id;
+      edit(id, { kind: "day", id });
+    },
+    onAdd: () => navigate("import").catch((error) => say(error.message)),
+  });
+  if (restore)
+    requestAnimationFrame(() => {
+      if (tab !== "daily") return;
+      const row = Array.from(
+        root.querySelectorAll("[data-day-record-id]"),
+      ).find((row) => row.dataset.dayRecordId === dailyFocusId);
+      (
+        row ??
+        root.querySelector("#record-day") ??
+        root.firstElementChild
+      )?.focus({ preventScroll: true });
+      window.scrollTo(0, dailyScroll);
+    });
+}
+
 function dataView({ restore = false } = {}) {
   heading("データ", { scroll: !restore });
   mountStatistics(root, state, {
@@ -451,12 +485,6 @@ function dataView({ restore = false } = {}) {
     onScoreBinWidthChange: (scoreBinWidth) => settings({ scoreBinWidth }),
     onError: (error) => say(error.message),
     onSong: (id) => openSong(id, "data"),
-    onDayRecord: (id, date) => {
-      dataPreferences.day = date;
-      dataScroll = window.scrollY;
-      dataFocusId = null;
-      edit(id, { kind: "day", id });
-    },
     onReview: () => navigate("review").catch((error) => say(error.message)),
     onAdd: () => navigate("import").catch((error) => say(error.message)),
   });
@@ -1023,13 +1051,10 @@ function resultView(
         "この日の記録",
         async () => {
           if (!(await leave())) return;
-          dataPreferences.day = p.sungDate;
-          tab = "data";
-          songOrigin = "data";
+          dailyDate = p.sungDate;
+          tab = "daily";
+          songOrigin = "songs";
           render();
-          const daily = document.getElementById("daily-records");
-          daily?.querySelector("summary").focus();
-          daily?.scrollIntoView();
         },
         "text-button",
       ),
@@ -1386,7 +1411,8 @@ function edit(id, origin = null, suggestedSong = null, draft = null) {
           compact(data);
           await commit(data);
           release();
-          render();
+          if (editOrigin?.kind === "day") showEditOrigin();
+          else render();
         },
         "danger",
       ),
