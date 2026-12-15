@@ -14,9 +14,10 @@ import {
   singingRateLimit,
   statistics,
   statisticsHistory,
+  dailyScoreDistributions,
   recordsByDay,
 } from "./statistics.js";
-import { datedTrend } from "./score-trend.js";
+import { datedTrend, scoreBoxPlot } from "./score-trend.js";
 import { preferences as personalPreferences } from "./preferences.js";
 import { selectableCategoryFilters } from "./categories.js";
 
@@ -39,24 +40,25 @@ function rankedSong(rank, song, value, onSong) {
 function rateValue(rate) {
   const value = el("div", null, { className: "rating-value" });
   if (rate.score !== null) value.append(scoreNode(rate.score, "rating-score"));
-  if (rate.provisional)
+  if (rate.provisional || rate.score === null)
     value.append(
-      el("small", `暫定（${rate.count}曲）`, { className: "muted" }),
+      el(
+        "small",
+        `${rate.provisional ? "暫定・" : ""}${rateProgress(rate.allTime.length, rate.recent.length)}`,
+        { className: "muted" },
+      ),
     );
-  if (rate.score === null) {
-    value.append(el("strong", `対象 ${rate.count}/${singingRateLimit}曲`));
-  }
   return value;
+}
+
+function rateProgress(allTime, recent) {
+  return `全期間 ${allTime}/${singingRateLimit}曲・直近 ${recent}/${singingRateLimit}曲`;
 }
 
 export function singingRateResult(rate, before) {
   const value = rateValue(rate);
-  if (
-    rate.count === singingRateLimit &&
-    before &&
-    before.count < singingRateLimit
-  )
-    value.append(el("span", "20曲到達"));
+  if (rate.score !== null && !rate.provisional && before?.provisional)
+    value.append(el("span", "両方の枠が10曲に到達"));
   else if (rate.score !== null && before?.score === null)
     value.append(el("span", "算出できました"));
   else if (
@@ -134,7 +136,7 @@ export function rateSuggestions(rate, onSong) {
     const info = el("span", null, { className: "suggestion-detail" });
     if (item.forecast === null)
       info.append(
-        el("small", "対象 " + item.count + "/" + singingRateLimit + "曲"),
+        el("small", rateProgress(item.allTimeCount, item.recentCount)),
       );
     else {
       info.append(scoreNode(item.forecast, "score-inline"));
@@ -358,7 +360,7 @@ function singingRateHelp() {
   const help = el("div", null, { className: "rating-help" });
   const bubble = el(
     "p",
-    "別々の2日以上に採点した曲が対象です。同じ日なら、あとで追加した曲を優先します。点数は曲一覧と同じ計算方法です。5曲から暫定表示します。",
+    "全期間と直近5回で歌った曲から、曲一覧と同じ点数で上位10曲ずつを選び、2つの平均を同じ重さで合わせます。別々の2日以上に採点した曲が対象です。",
     {
       id: "rating-help-text",
       className: "rating-bubble",
@@ -391,7 +393,7 @@ function singingRateSummary(data, onSong) {
   const heading = el("div", null, { className: "rating-heading" });
   heading.append(
     el("h2", "歌唱レート"),
-    el("small", "最近歌った曲の平均（最大20曲）", {
+    el("small", "全期間と直近5回の上位10曲ずつ", {
       className: "rating-explainer",
     }),
     singingRateHelp(),
@@ -399,22 +401,34 @@ function singingRateSummary(data, onSong) {
   const display = el("div", null, { role: "status" });
   const songs = fold("採用曲");
   const songLabel = songs.firstElementChild;
-  const list = el("ol", null, { className: "rating-songs" });
-  songs.append(list);
+  const groups = [
+    ["allTime", "全期間"],
+    ["recent", "直近5回"],
+  ].map(([key, label]) => {
+    const list = el("ol", null, { className: "rating-songs" });
+    const group = el("div");
+    group.append(el("h3", label), list);
+    songs.append(group);
+    return { key, group, list };
+  });
   const show = (value) => {
     const line = rateValue(value);
     if (value.date)
       line.append(el("span", date(value.date), { className: "muted" }));
     display.replaceChildren(line);
-    songs.hidden = !value.rows.length;
+    songs.hidden = !value.count;
     songLabel.textContent = value.score === null ? "対象曲" : "採用曲";
-    list.replaceChildren(
-      ...value.rows.map(({ song, score }, index) =>
-        rankedSong(index + 1, song, scoreNode(score, "score-inline"), () =>
-          onSong(song.id),
+    for (const { key, group, list } of groups) {
+      const rows = value[key];
+      group.hidden = !rows.length;
+      list.replaceChildren(
+        ...rows.map(({ song, score }, index) =>
+          rankedSong(index + 1, song, scoreNode(score, "score-inline"), () =>
+            onSong(song.id),
+          ),
         ),
-      ),
-    );
+      );
+    }
   };
   const box = section(heading, display);
   box.className = "rating-panel";
@@ -443,13 +457,14 @@ function metricValue(value, unit) {
   return count;
 }
 
-function metricCards(stats, getHistory, preferences) {
+function metricCards(stats, { getHistory, getDistributions }, preferences) {
   const grid = el("div", null, { className: "stats-summary" });
   const panel = section();
   panel.id = "stats-history";
   panel.className = "metric-history";
   const controls = new Map();
   let history;
+  let distributions;
   const show = (key) => {
     preferences.metric = key;
     for (const [id, control] of controls)
@@ -457,6 +472,11 @@ function metricCards(stats, getHistory, preferences) {
     panel.hidden = !key;
     panel.replaceChildren();
     if (!key) return;
+    if (key === "mean") {
+      distributions ??= getDistributions();
+      panel.append(scoreBoxPlot(distributions, stats.mean));
+      return;
+    }
     const { label, unit } = metrics.find((metric) => metric.key === key);
     history ??= getHistory();
     const points = history.map(({ date, visit, [key]: score }) => ({
@@ -477,7 +497,7 @@ function metricCards(stats, getHistory, preferences) {
     panel.append(
       datedTrend(points, {
         label,
-        calendar: key !== "mean",
+        calendar: true,
         unit,
         onSelect: ({ date: selected, score }) =>
           caption.replaceChildren(
@@ -614,7 +634,16 @@ export function mountStatistics(
     content.append(
       ...metricCards(
         stats,
-        () => statisticsHistory(data.songs, data.performances, category.value),
+        {
+          getHistory: () =>
+            statisticsHistory(data.songs, data.performances, category.value),
+          getDistributions: () =>
+            dailyScoreDistributions(
+              data.songs,
+              data.performances,
+              category.value,
+            ),
+        },
         preferences,
       ),
     );

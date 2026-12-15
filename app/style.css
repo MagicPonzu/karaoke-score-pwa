@@ -1219,6 +1219,58 @@ input[type="date"]::-webkit-date-and-time-value {
 .trend-score {
   font-size: 1.5rem;
 }
+.score-box-plot .trend-svg {
+  aspect-ratio: 360 / 176;
+  cursor: pointer;
+}
+.box-plot-day {
+  stroke: var(--chart-series-0);
+  stroke-width: 1.25;
+  fill: var(--chart-series-0);
+}
+.box-plot-day rect {
+  fill-opacity: 0.22;
+}
+.box-plot-day.is-selected {
+  stroke: var(--chart-selected);
+  fill: var(--chart-selected);
+  stroke-width: 1.75;
+}
+.box-plot-mean {
+  stroke: var(--sub);
+  stroke-width: 1.25;
+  stroke-dasharray: 5 3;
+}
+.box-plot-legend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  margin: 0.25rem 0 0.5rem;
+  color: var(--sub);
+  font-size: 0.8rem;
+}
+.box-plot-legend::before {
+  content: "";
+  width: 1.2rem;
+  border-top: 1px dashed currentColor;
+}
+.box-plot-detail {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(3.1rem, 1fr));
+  row-gap: 0.35rem;
+  margin: 0.5rem 0 0;
+  text-align: center;
+}
+.box-plot-detail dt {
+  color: var(--sub);
+  font-size: 0.68rem;
+}
+.box-plot-detail dd {
+  margin: 0.15rem 0 0;
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+}
 .rating-value {
   display: flex;
   align-items: baseline;

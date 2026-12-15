@@ -12,10 +12,13 @@ const isScored = (p) =>
   p.scoreMilli >= 0 &&
   p.scoreMilli <= 100000;
 
-export const singingRateLimit = 20;
+export const singingRateLimit = 10;
+const recentRateVisits = 5;
 export const provisionalRateMinimum = 5;
 const byRateScore = (a, b) =>
-  b.score - a.score || a.song.id.localeCompare(b.song.id);
+  b.score - a.score ||
+  compareSingingRecency(a.lastRecord, b.lastRecord) ||
+  a.song.id.localeCompare(b.song.id);
 
 export function performanceFeedback(record, records) {
   if (!record.songId || !isScored(record)) return null;
@@ -76,35 +79,44 @@ function categoryRecords(songs, performances, category) {
   );
 }
 
-function rankScores(scores) {
-  const ranked = scores
-    .sort(
-      (a, b) =>
-        compareSingingRecency(a.lastRecord, b.lastRecord) || byRateScore(a, b),
-    )
-    .slice(0, singingRateLimit);
-  const count = ranked.length;
+const recentCutoff = (visit) => visit - recentRateVisits + 1;
+
+function rateGroups(scores, visit, limit = singingRateLimit) {
+  const ranked = scores.sort(byRateScore);
+  return {
+    allTime: ranked.slice(0, limit),
+    recent: ranked
+      .filter((row) => row.lastVisit >= recentCutoff(visit))
+      .slice(0, limit),
+  };
+}
+
+function summarizeRate({ allTime, recent }) {
+  const mean = (rows) =>
+    rows.reduce((sum, row) => sum + row.score, 0) / rows.length;
+  const count = allTime.length + recent.length;
   const score =
-    count >= provisionalRateMinimum
-      ? ranked.reduce((sum, row) => sum + row.score, 0) / count
+    allTime.length >= provisionalRateMinimum && recent.length
+      ? (mean(allTime) + mean(recent)) / 2
       : null;
   return {
     score,
     count,
-    provisional: score !== null && count < singingRateLimit,
-    rows: ranked,
+    provisional: score !== null && count < 2 * singingRateLimit,
+    allTime,
+    recent,
   };
 }
 
-function rateOf(rows) {
-  const scores = [...rows.values()]
+function eligibleRateScores(rows) {
+  return [...rows.values()]
     .filter((row) => row.eligible)
-    .map(({ song, points, lastRecord }) => ({
+    .map(({ song, points, lastRecord, lastVisit }) => ({
       song,
       score: points.score,
       lastRecord,
+      lastVisit,
     }));
-  return rankScores(scores);
 }
 
 export function singingRate(
@@ -142,53 +154,67 @@ export function singingRate(
       rows.set(songId, row);
     }
     row.eligible = sungDate !== row.firstDate;
+    row.lastVisit = visit;
     if (!row.lastRecord || compareSingingRecency(record, row.lastRecord) < 0)
       row.lastRecord = record;
     row.points.add(scoreMilli);
     row.scores?.push(scoreMilli);
     if (history && records[index + 1]?.sungDate !== sungDate) {
-      const rate = rateOf(rows);
+      const rate = summarizeRate(rateGroups(eligibleRateScores(rows), visit));
       if (rate.score !== null || points.length)
         points.push({ date: sungDate, visit, ...rate });
     }
   }
-  const rate = rateOf(rows);
+  const scores = eligibleRateScores(rows);
+  const rate = summarizeRate(rateGroups(scores, visit));
   if (suggestions)
     rate.suggestions = visitDate
-      ? nextRateSuggestions(rows, rate, visitDate, settings)
+      ? nextRateSuggestions(rows, scores, visit, visitDate, settings)
       : [];
   return { ...rate, points };
 }
 
-function nextRateSuggestions(rows, baseline, visitDate, settings) {
-  const adopted = new Set(baseline.rows.map(({ song }) => song.id));
+function nextRateSuggestions(rows, scores, visit, visitDate, settings) {
+  // Keep one replacement in each pool in case the candidate is already in it.
+  const nextGroups = rateGroups(scores, visit + 1, singingRateLimit + 1);
+  const baseline = summarizeRate({
+    allTime: nextGroups.allTime.slice(0, singingRateLimit),
+    recent: nextGroups.recent.slice(0, singingRateLimit),
+  });
+  const adoptedAllTime = new Set(baseline.allTime.map(({ song }) => song.id));
+  const adoptedRecent = new Set(baseline.recent.map(({ song }) => song.id));
   const nextDate = new Date(Date.parse(visitDate) + 86400000)
     .toISOString()
     .slice(0, 10);
   const candidates = [];
   for (const row of rows.values()) {
-    if (adopted.has(row.song.id)) continue;
+    if (adoptedAllTime.has(row.song.id) && adoptedRecent.has(row.song.id))
+      continue;
     const singleDay = !row.eligible;
     const points = scoreAccumulator(settings);
     for (const score of row.scores) points.add(score);
     const assumed = row.scores.at(-1);
     points.add(assumed);
-    const forecast = rankScores([
-      ...baseline.rows,
-      {
-        song: row.song,
-        score: points.score,
-        lastRecord: { sungDate: nextDate },
-      },
-    ]);
+    const assumedRow = {
+      song: row.song,
+      score: points.score,
+      lastRecord: { sungDate: nextDate },
+    };
+    const withCandidate = (pool) =>
+      [...pool.filter(({ song }) => song.id !== row.song.id), assumedRow]
+        .sort(byRateScore)
+        .slice(0, singingRateLimit);
+    const forecast = summarizeRate({
+      allTime: withCandidate(nextGroups.allTime),
+      recent: withCandidate(nextGroups.recent),
+    });
     const gain =
       baseline.score !== null &&
       forecast.score !== null &&
       baseline.provisional === forecast.provisional
         ? Number(forecast.score.toFixed(3)) - Number(baseline.score.toFixed(3))
         : null;
-    if (gain !== null && gain <= 0 && forecast.count === baseline.count)
-      continue;
+    if ((gain ?? 0) <= 0 && forecast.count <= baseline.count) continue;
     candidates.push({
       song: row.song,
       singleDay,
@@ -198,6 +224,8 @@ function nextRateSuggestions(rows, baseline, visitDate, settings) {
       forecast: forecast.score,
       provisional: forecast.provisional,
       count: forecast.count,
+      allTimeCount: forecast.allTime.length,
+      recentCount: forecast.recent.length,
       gain,
     });
   }
@@ -238,6 +266,36 @@ export function statisticsHistory(songs, performances, category = "all") {
     }
   }
   return points;
+}
+
+export function dailyScoreDistributions(songs, performances, category = "all") {
+  const days = new Map();
+  for (const p of categoryRecords(songs, performances, category)) {
+    if (!isScored(p) || !p.sungDate || !validDate(p.sungDate)) continue;
+    if (!days.has(p.sungDate)) days.set(p.sungDate, []);
+    days.get(p.sungDate).push(p.scoreMilli);
+  }
+  return [...days.keys()].sort().map((date) => {
+    const scores = days.get(date).sort((a, b) => a - b);
+    const quantile = (fraction) => {
+      const position = (scores.length - 1) * fraction;
+      const lower = Math.floor(position);
+      const upper = Math.ceil(position);
+      return (
+        (scores[lower] + (scores[upper] - scores[lower]) * (position - lower)) /
+        1000
+      );
+    };
+    return {
+      date,
+      count: scores.length,
+      min: scores[0] / 1000,
+      q1: quantile(0.25),
+      median: quantile(0.5),
+      q3: quantile(0.75),
+      max: scores.at(-1) / 1000,
+    };
+  });
 }
 
 export function scoreHistogram(records, binWidth = 1000) {

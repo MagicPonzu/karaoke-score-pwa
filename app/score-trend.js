@@ -259,6 +259,174 @@ export function datedTrend(
   return box;
 }
 
+export function scoreBoxPlot(days, mean) {
+  if (!days.length)
+    return el("p", "日付と確認済みの点数がある記録がありません。", {
+      className: "muted",
+    });
+
+  const plot = el("div", null, { className: "score-box-plot" });
+  const chart = svgNode("svg", {
+    viewBox: "0 0 360 176",
+    class: "trend-svg",
+    role: "img",
+    "aria-label":
+      "歌唱日ごとの点数の箱ひげ図。箱は中央の50％、箱の線は中央値、ひげは最低点から最高点。",
+    "aria-describedby": "score-box-plot-mean",
+  });
+  const left = 37,
+    right = 342,
+    top = 12,
+    bottom = 147;
+  const { min, max, ticks } = trendScale([
+    { scoreMilli: mean * 1000 },
+    ...days.flatMap(({ min, max }) => [
+      { scoreMilli: min * 1000 },
+      { scoreMilli: max * 1000 },
+    ]),
+  ]);
+  const step = (right - left) / days.length;
+  const halfBox = Math.min(12, step * 0.35);
+  const x = (i) => left + (i + 0.5) * step;
+  const y = (score) => bottom - ((score - min) / (max - min)) * (bottom - top);
+  for (const tick of ticks) {
+    chart.append(
+      svgNode("line", {
+        x1: left,
+        x2: right,
+        y1: y(tick),
+        y2: y(tick),
+        class: "histogram-grid",
+      }),
+      svgNode(
+        "text",
+        {
+          x: left - 6,
+          y: y(tick) + 4,
+          "text-anchor": "end",
+          class: "histogram-tick",
+        },
+        tick,
+      ),
+    );
+  }
+  const guide = svgNode("line", {
+    y1: top,
+    y2: bottom,
+    class: "rating-trend-guide",
+  });
+  chart.append(
+    guide,
+    svgNode("line", {
+      x1: left,
+      x2: right,
+      y1: y(mean),
+      y2: y(mean),
+      class: "box-plot-mean",
+    }),
+  );
+  const groups = days.map(({ min, q1, median, q3, max }, i) => {
+    const center = x(i);
+    const group = svgNode("g", { class: "box-plot-day" });
+    if (min === max) {
+      group.append(svgNode("circle", { cx: center, cy: y(median), r: 2.5 }));
+    } else {
+      const cap = halfBox * 0.65;
+      group.append(
+        svgNode("path", {
+          d: [
+            `M${center},${y(max)}V${y(q3)}`,
+            `M${center},${y(q1)}V${y(min)}`,
+            `M${center - cap},${y(max)}h${cap * 2}`,
+            `M${center - cap},${y(min)}h${cap * 2}`,
+          ].join(" "),
+        }),
+        svgNode("rect", {
+          x: center - halfBox,
+          width: halfBox * 2,
+          y: y(q3),
+          height: y(q1) - y(q3),
+        }),
+        svgNode("line", {
+          x1: center - halfBox,
+          x2: center + halfBox,
+          y1: y(median),
+          y2: y(median),
+        }),
+      );
+    }
+    chart.append(group);
+    return group;
+  });
+  const { indices, format } = dateTicks(days, ({ date }) => date);
+  for (const i of indices)
+    chart.append(
+      dateTick(
+        x(i),
+        167,
+        i,
+        x(i) < left + 24 ? 0 : -1,
+        x(i) > right - 24 ? days.length - 1 : -1,
+        format(days[i].date),
+      ),
+    );
+
+  const legend = el("p", `全期間平均 ${mean.toFixed(3)}点`, {
+    id: "score-box-plot-mean",
+    className: "box-plot-legend",
+  });
+  const select = el("select", null, { id: "score-box-plot-day" });
+  const picker = el("div", null, { className: "quick-filter" });
+  picker.append(el("label", "歌唱日", { htmlFor: select.id }), select);
+  days.forEach(({ date, count }, i) =>
+    select.append(
+      el("option", `${date.replaceAll("-", "/")}（${count}回）`, {
+        value: String(i),
+      }),
+    ),
+  );
+  const detail = el("dl", null, { className: "box-plot-detail" });
+  detail.setAttribute("aria-live", "polite");
+  let selected;
+  const choose = (i) => {
+    selected?.classList.remove("is-selected");
+    selected = groups[i];
+    selected.classList.add("is-selected");
+    select.value = String(i);
+    guide.setAttribute("x1", x(i));
+    guide.setAttribute("x2", x(i));
+    const day = days[i];
+    detail.replaceChildren(
+      ...[
+        ["最低", day.min],
+        ["第1四分位", day.q1],
+        ["中央値", day.median],
+        ["第3四分位", day.q3],
+        ["最高", day.max],
+      ].map(([label, value]) => {
+        const item = el("div");
+        item.append(el("dt", label), el("dd", value.toFixed(3)));
+        return item;
+      }),
+    );
+  };
+  select.onchange = () => choose(Number(select.value));
+  chart.onclick = (event) => {
+    const { left: start, width } = chart.getBoundingClientRect();
+    if (!width) return;
+    const position = ((event.clientX - start) / width) * 360;
+    choose(
+      Math.max(
+        0,
+        Math.min(days.length - 1, Math.floor((position - left) / step)),
+      ),
+    );
+  };
+  plot.append(chart, legend, picker, detail);
+  choose(days.length - 1);
+  return plot;
+}
+
 export function scoreTrend(records) {
   const box = el("section", null, { className: "score-trend" });
   const points = scoreSeries(records);
