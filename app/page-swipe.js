@@ -4,6 +4,19 @@ const reducedMotion = () =>
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 const translate = (distance) => "translateX(" + distance + "px)";
 
+export const swipeEasing = "cubic-bezier(0.25, 0.37, 0.69, 0.79)";
+export const swipeDuration = 155;
+
+export function shouldAdvanceSwipe(distance, width, elapsed) {
+  const travel = Math.abs(distance);
+  return (
+    travel >= (width * 2) / 3 ||
+    (elapsed < 250 &&
+      travel >= Math.max(48, width * 0.18) &&
+      travel >= elapsed * 0.55)
+  );
+}
+
 export function captureSwipePage(page, top = page.getBoundingClientRect().top) {
   const content = page.isConnected ? page.cloneNode(true) : page;
   if (content !== page) {
@@ -75,13 +88,16 @@ function createStage(bounds, current) {
       }
       position(distance);
     },
-    async settle(advance) {
+    async settle(
+      advance,
+      duration = advance && behind && !parallel ? 95 : swipeDuration,
+    ) {
       const end = advance ? direction * bounds.width : 0;
       if (offset === end || reducedMotion()) {
         position(end);
         return;
       }
-      const timing = { duration: 185, easing: "ease-out", fill: "forwards" };
+      const timing = { duration, easing: swipeEasing, fill: "forwards" };
       animations = [
         front.animate(
           [{ transform: translate(offset) }, { transform: translate(end) }],
@@ -117,10 +133,10 @@ export function mountPageSwipe(page, destination, onError) {
     stage = null;
   }
 
-  async function snapBack() {
+  async function snapBack(duration) {
     const activeStage = stage;
     gesture = null;
-    await activeStage?.settle(false);
+    await activeStage?.settle(false, duration);
     if (stage === activeStage) reset();
   }
 
@@ -135,7 +151,7 @@ export function mountPageSwipe(page, destination, onError) {
     const bounds = page.getBoundingClientRect();
     stage = createStage(bounds, captureSwipePage(page));
     stage.draw(bounds.width, 1, { stacked: true, preview: () => backdrop });
-    void snapBack();
+    void snapBack(185);
   }
 
   function draw(event) {
@@ -169,6 +185,7 @@ export function mountPageSwipe(page, destination, onError) {
       id: event.pointerId,
       x: event.clientX,
       y: event.clientY,
+      started: event.timeStamp,
       bounds: page.getBoundingClientRect(),
       locked: false,
     };
@@ -196,7 +213,7 @@ export function mountPageSwipe(page, destination, onError) {
 
   document.addEventListener("pointerup", async (event) => {
     if (gesture?.id !== event.pointerId) return;
-    const { x, bounds, locked } = gesture;
+    const { x, bounds, locked, started } = gesture;
     if (!locked) {
       reset();
       return;
@@ -204,7 +221,7 @@ export function mountPageSwipe(page, destination, onError) {
     suppressClickUntil = performance.now() + 400;
     const dx = event.clientX - x;
     const route =
-      Math.abs(dx) >= Math.max(48, bounds.width * 0.18) &&
+      shouldAdvanceSwipe(dx, bounds.width, event.timeStamp - started) &&
       destination(Math.sign(dx));
     pending = true;
     try {

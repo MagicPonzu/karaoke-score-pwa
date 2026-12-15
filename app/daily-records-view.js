@@ -5,6 +5,11 @@ import {
 } from "./statistics.js";
 import { scoreBoxPlot } from "./score-trend.js";
 import { el, button, scoreNode, songIdentity } from "./ui.js";
+import {
+  shouldAdvanceSwipe,
+  swipeDuration,
+  swipeEasing,
+} from "./page-swipe.js";
 
 const date = (value) => value.replaceAll("-", "/");
 
@@ -124,6 +129,7 @@ export function mountDailyRecords(
         id: event.pointerId,
         x: event.clientX,
         y: event.clientY,
+        started: event.timeStamp,
         width: summary.clientWidth,
       };
   };
@@ -156,7 +162,7 @@ export function mountDailyRecords(
   };
   box.onpointerup = (event) => {
     if (touchStart?.id !== event.pointerId) return;
-    const { x, width } = touchStart;
+    const { x, width, started } = touchStart;
     touchStart = null;
     if (!swiped) return;
     const dx = event.clientX - x;
@@ -164,7 +170,7 @@ export function mountDailyRecords(
     const advance =
       preview &&
       previewIndex === picker.selectedIndex - direction &&
-      Math.abs(dx) >= Math.max(45, width * 0.18);
+      shouldAdvanceSwipe(dx, width, event.timeStamp - started);
     const settle = () => {
       if (advance) {
         const previousScroll = window.scrollY;
@@ -202,7 +208,11 @@ export function mountDailyRecords(
       settle();
       return;
     }
-    const timing = { duration: 180, easing: "ease-out", fill: "forwards" };
+    const timing = {
+      duration: swipeDuration,
+      easing: swipeEasing,
+      fill: "forwards",
+    };
     const motion = current.animate(
       [
         { transform: current.style.transform },
