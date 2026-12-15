@@ -52,6 +52,41 @@ export function trendScale(points) {
   };
 }
 
+function dateTicks(points, dateOf) {
+  const multipleYears =
+    dateOf(points[0]).slice(0, 4) !== dateOf(points.at(-1)).slice(0, 4);
+  const count = Math.min(multipleYears ? 4 : 5, points.length);
+  const indices =
+    count === 1
+      ? [0]
+      : Array.from({ length: count }, (_, i) =>
+          Math.round((i * (points.length - 1)) / (count - 1)),
+        );
+  const format = (date) =>
+    date.slice(multipleYears ? 2 : 5).replaceAll("-", "/");
+  return { indices, format };
+}
+
+function dateTick(x, y, position, first, last, label) {
+  return svgNode(
+    "text",
+    {
+      x,
+      y,
+      "text-anchor":
+        first === last
+          ? "middle"
+          : position === first
+            ? "start"
+            : position === last
+              ? "end"
+              : "middle",
+      class: "histogram-tick",
+    },
+    label,
+  );
+}
+
 export function datedTrend(
   points,
   { title, onSelect, calendar = false, unit = "点" },
@@ -125,39 +160,17 @@ export function datedTrend(
       );
   }
   chart.append(svgNode("path", { d: line.join(" "), class: "trend-line" }));
-  const multipleYears =
-    points[0].date.slice(0, 4) !== points.at(-1).date.slice(0, 4);
-  const tickCount = Math.min(multipleYears ? 4 : 5, points.length);
-  const indices =
-    tickCount === 1
-      ? [0]
-      : Array.from({ length: tickCount }, (_, i) =>
-          Math.round((i * (points.length - 1)) / (tickCount - 1)),
-        );
+  const { indices, format } = dateTicks(points, ({ date }) => date);
   for (const [labelIndex, i] of indices.entries()) {
     const position =
       calendar && first !== last
-        ? first + ((last - first) * labelIndex) / (tickCount - 1)
+        ? first + ((last - first) * labelIndex) / (indices.length - 1)
         : axisValue(points[i]);
     const date = calendar
       ? new Date(position).toISOString().slice(0, 10)
       : points[i].date;
     chart.append(
-      svgNode(
-        "text",
-        {
-          x: x(position),
-          y: 137,
-          "text-anchor":
-            position === first && position !== last
-              ? "start"
-              : position === last && position !== first
-                ? "end"
-                : "middle",
-          class: "histogram-tick",
-        },
-        date.slice(multipleYears ? 2 : 5).replaceAll("-", "/"),
-      ),
+      dateTick(x(position), 137, position, first, last, format(date)),
     );
   }
   const guide = svgNode("line", {
@@ -246,10 +259,10 @@ export function scoreTrend(records) {
     return box;
   }
   const graphic = svgNode("svg", {
-    viewBox: "0 0 360 240",
+    viewBox: "0 0 360 224",
     class: "trend-svg",
     role: "img",
-    "aria-label": `点数の推移、横軸は歌唱回数、縦軸は点数、${points.length}回分`,
+    "aria-label": `点数の推移、横軸は歌唱日（1回ごとに等間隔）、縦軸は点数、${points.length}回分`,
   });
   const { min, max, ticks } = trendScale(points),
     left = 44,
@@ -295,39 +308,18 @@ export function scoreTrend(records) {
         class: "trend-line",
       }),
     );
-  const step = frequencyTicks(points.length)[1];
-  for (let i = step - 1; i < points.length; i += step)
+  const { indices, format } = dateTicks(points, ({ sungDate }) => sungDate);
+  for (const i of indices)
     graphic.append(
-      svgNode(
-        "text",
-        {
-          x: x(i),
-          y: bottom + 19,
-          "text-anchor":
-            points.length === 1
-              ? "middle"
-              : i === 0
-                ? "start"
-                : i === points.length - 1
-                  ? "end"
-                  : "middle",
-          class: "histogram-tick",
-        },
-        i + 1,
+      dateTick(
+        x(i),
+        bottom + 19,
+        i,
+        0,
+        points.length - 1,
+        format(points[i].sungDate),
       ),
     );
-  graphic.append(
-    svgNode(
-      "text",
-      {
-        x: left + width,
-        y: 234,
-        "text-anchor": "end",
-        class: "histogram-tick",
-      },
-      "歌唱回数",
-    ),
-  );
   const caption = el("p", null, { className: "trend-caption", role: "status" });
   const select = el("select", null, { id: "trend-record" });
   const controls = el("div", null, { className: "quick-filter" });
