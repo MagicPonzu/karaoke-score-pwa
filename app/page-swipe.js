@@ -5,9 +5,10 @@ const reducedMotion = () =>
 const translate = (distance) => "translateX(" + distance + "px)";
 
 export const swipeEasing = "cubic-bezier(0.14, 0.62, 0.28, 1)";
+const pageEasing = "cubic-bezier(0.18, 0.72, 0.30, 1)";
 export const swipeDuration = 115;
-const returnEasing = "cubic-bezier(0.11, 0.62, 0.29, 1)";
-const returnDuration = 125;
+const returnEasing = "cubic-bezier(0.22, 0.55, 0.35, 1)";
+const returnDuration = 150;
 
 export function shouldAdvanceSwipe(distance, width, elapsed) {
   const travel = Math.abs(distance);
@@ -72,7 +73,7 @@ function createStage(bounds, current) {
     const remaining = 1 - distance / bounds.width;
     return {
       transform: translate((-bounds.width * remaining) / 3),
-      filter: "brightness(" + (1 - remaining * 0.08) + ")",
+      filter: "brightness(" + (1 - remaining * 0.2) + ")",
     };
   }
 
@@ -102,8 +103,21 @@ function createStage(bounds, current) {
       }
       const returning = advance && behind && !parallel;
       const timing = {
-        duration: duration ?? (returning ? returnDuration : swipeDuration),
-        easing: returning ? returnEasing : swipeEasing,
+        duration:
+          duration ??
+          (returning
+            ? returnDuration
+            : Math.max(
+                65,
+                Math.round(
+                  (advance ? 270 : 210) *
+                    Math.pow(
+                      Math.min(1, Math.abs(end - offset) / bounds.width),
+                      0.65,
+                    ),
+                ),
+              )),
+        easing: returning ? returnEasing : pageEasing,
         fill: "forwards",
       };
       animations = [
@@ -131,6 +145,7 @@ function createStage(bounds, current) {
 
 export function mountPageSwipe(page, destination, onError) {
   let gesture;
+  let reservedEdge;
   let stage;
   let handoffStage;
   let pending = false;
@@ -169,7 +184,7 @@ export function mountPageSwipe(page, destination, onError) {
     const bounds = page.getBoundingClientRect();
     stage = createStage(bounds, captureSwipePage(page));
     stage.draw(bounds.width, 1, { stacked: true, preview: () => backdrop });
-    void snapBack(185);
+    void snapBack(210);
   }
 
   function draw(event) {
@@ -183,6 +198,41 @@ export function mountPageSwipe(page, destination, onError) {
     const limit = route ? width : 24;
     stage.draw(Math.max(-limit, Math.min(limit, distance)), side, route);
   }
+
+  // Reserve horizontal history gestures at the viewport edge on Safari.
+  // Restore vertical scrolling manually for a gesture reserved at that edge.
+  page.addEventListener(
+    "touchstart",
+    (event) => {
+      if (
+        !(
+          /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+          (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+        ) ||
+        !window.matchMedia("(max-width: 660px)").matches ||
+        !page.dataset.swipe ||
+        event.touches.length !== 1 ||
+        event.target.closest(localControl + ", button, summary, a") ||
+        (window.visualViewport?.scale ?? 1) !== 1 ||
+        !event.cancelable
+      )
+        return;
+      const touch = event.touches[0];
+      const x = touch.clientX;
+      if (x > 24 && x < document.documentElement.clientWidth - 24) return;
+      reservedEdge = { x, y: touch.clientY, scroll: window.scrollY };
+      event.preventDefault();
+    },
+    { passive: false },
+  );
+  for (const type of ["touchend", "touchcancel"])
+    page.addEventListener(
+      type,
+      () => {
+        reservedEdge = null;
+      },
+      { passive: true },
+    );
 
   document.addEventListener("pointerdown", (event) => {
     suppressClickUntil = 0;
@@ -214,6 +264,19 @@ export function mountPageSwipe(page, destination, onError) {
     const dx = Math.abs(event.clientX - gesture.x);
     const dy = Math.abs(event.clientY - gesture.y);
     if (!gesture.locked) {
+      if (
+        reservedEdge &&
+        Math.abs(reservedEdge.x - gesture.x) < 1 &&
+        Math.abs(reservedEdge.y - gesture.y) < 1 &&
+        (gesture.vertical || (dy >= 8 && dy >= dx))
+      ) {
+        gesture.vertical = true;
+        window.scrollTo({
+          top: reservedEdge.scroll + reservedEdge.y - event.clientY,
+          behavior: "instant",
+        });
+        return;
+      }
       if (dy >= 8 && dy >= dx) {
         reset();
         return;
@@ -272,7 +335,10 @@ export function mountPageSwipe(page, destination, onError) {
   document.addEventListener("pointercancel", (event) => {
     if (gesture?.id === event.pointerId) void snapBack();
   });
-  window.addEventListener("resize", reset);
+  window.addEventListener("resize", () => {
+    reservedEdge = null;
+    reset();
+  });
   document.addEventListener(
     "click",
     (event) => {
