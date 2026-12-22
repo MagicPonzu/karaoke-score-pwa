@@ -1716,7 +1716,39 @@ function settingsView({ backupOpen = false, target = root } = {}) {
   install.append(
     el("p", "Safariの共有 → ホーム画面に追加", { className: "muted" }),
   );
-  target.append(install);
+  const share = fold("アプリの共有");
+  share.className = "fold settings-group";
+  const publicUrl = "https://magicponzu.github.io/karaoke-score-pwa/";
+  const urlField = el("input", null, {
+    type: "url",
+    id: "share-app-url",
+    value: publicUrl,
+    readOnly: true,
+  });
+  const copyStatus = el("p", "", {
+    role: "status",
+    className: "muted update-status",
+  });
+  share.append(
+    el("label", "公開URL", { htmlFor: "share-app-url" }),
+    urlField,
+    button(
+      "URLをコピー",
+      async () => {
+        await navigator.clipboard.writeText(publicUrl);
+        copyStatus.textContent = "アプリのURLをコピーしました。";
+      },
+      "",
+      () => {
+        urlField.focus();
+        urlField.select();
+        copyStatus.textContent =
+          "自動でコピーできませんでした。選択したURLをコピーしてください。";
+      },
+    ),
+    copyStatus,
+  );
+  target.append(install, share);
   target.append(usageGuide());
   target.append(el("p", `バージョン ${APP_VERSION}`, { className: "version" }));
   const cleanup = () => {
