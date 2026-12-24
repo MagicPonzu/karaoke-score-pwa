@@ -85,6 +85,7 @@ let state,
   sort = "score",
   filter = "",
   categoryFilter = "all",
+  singingCountFilter = { min: null, max: null },
   songOrigin = "songs",
   resultReturn = null,
   returnBackdrop = null,
@@ -95,6 +96,8 @@ let state,
   nameObservations = null,
   cameraSession = null;
 const dataPreferences = { category: "all", query: "", sort: "count" };
+const countBound = (value) =>
+  Number.isSafeInteger(value) && value >= 0 ? value : null;
 let dailyDate,
   dailyScroll = 0,
   dailyFocusId = null;
@@ -197,6 +200,10 @@ async function refresh() {
     typeof state.settings?.artistFilter === "string"
       ? state.settings.artistFilter
       : "";
+  singingCountFilter = {
+    min: countBound(state.settings?.singingCountFilter?.min),
+    max: countBound(state.settings?.singingCountFilter?.max),
+  };
 }
 async function commit(data) {
   saving = true;
@@ -435,6 +442,37 @@ function songs({ restore = false, target = root } = {}) {
     paint();
     changeListPreference({ artistFilter: filter });
   };
+  const countLabel = el("span", "歌唱回数", { id: "singing-count-label" });
+  const countRange = el("div", null, { className: "singing-count-range" });
+  countRange.setAttribute("role", "group");
+  countRange.setAttribute("aria-labelledby", countLabel.id);
+  const countInputs = ["min", "max"].map((bound, index) => {
+    const label = index === 0 ? "下限" : "上限";
+    const input = el("input", null, {
+      type: "number",
+      inputMode: "numeric",
+      min: "0",
+      step: "1",
+      placeholder: label,
+      value: singingCountFilter[bound] ?? "",
+    });
+    input.setAttribute("aria-label", `歌唱回数の${label}`);
+    input.oninput = () => {
+      const value = countBound(input.valueAsNumber);
+      if (input.validity.badInput || (input.value !== "" && value === null))
+        return;
+      singingCountFilter = { ...singingCountFilter, [bound]: value };
+      paint();
+    };
+    input.onchange = () => {
+      input.value = singingCountFilter[bound] ?? "";
+      changeListPreference({ singingCountFilter });
+    };
+    return input;
+  });
+  const rangeSeparator = el("span", "〜");
+  rangeSeparator.setAttribute("aria-hidden", "true");
+  countRange.append(countInputs[0], rangeSeparator, countInputs[1]);
   const fields = el("div", null, { className: "filter-fields" });
   const sortLabel = el("label", "並び順", { htmlFor: "sort" }),
     artistLabel = el("label", "アーティスト", { htmlFor: "artist-filter" });
@@ -445,6 +483,8 @@ function songs({ restore = false, target = root } = {}) {
     select,
     el("label", "カテゴリ", { htmlFor: categorySelect.id }),
     categorySelect,
+    countLabel,
+    countRange,
   );
   controls.append(fields);
   const filterSummary = el("small", null, { className: "list-filter-summary" });
@@ -468,16 +508,21 @@ function songs({ restore = false, target = root } = {}) {
   const paint = () => {
     list.replaceChildren();
     const query = searchKey(searchTerm);
+    const { min, max } = singingCountFilter;
     const items = summaries
       .filter(
         (song) =>
           categoryMatches(song, categoryFilter) &&
           (!filter || song.artist === filter) &&
+          (min === null || song.ps.length >= min) &&
+          (max === null || song.ps.length <= max) &&
           song.queryKey.includes(query),
       )
       .sort((a, b) => compareSongRows(a, b, sort));
     filterSummary.textContent =
-      filter || categoryFilter !== "all" ? "絞り込み中" : "";
+      filter || categoryFilter !== "all" || min !== null || max !== null
+        ? "絞り込み中"
+        : "";
     filterSummary.hidden = !filterSummary.textContent;
     for (const song of items) {
       const row = button("", () => openSong(song.id), "song");
@@ -506,11 +551,14 @@ function songs({ restore = false, target = root } = {}) {
               search.value = searchTerm = "";
               select.value = filter = "";
               categorySelect.value = categoryFilter = "all";
+              for (const input of countInputs) input.value = "";
+              singingCountFilter = { min: null, max: null };
               paint();
               search.focus({ preventScroll: true });
               await changeListPreference({
                 artistFilter: "",
                 categoryFilter: "all",
+                singingCountFilter,
               });
             })
           : button("記録を追加", () => navigate("import"), "primary"),

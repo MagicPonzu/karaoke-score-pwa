@@ -442,13 +442,24 @@ details.fold > button {
   align-items: center;
   padding-bottom: 0.65rem;
 }
-.filter-fields label {
+.filter-fields label,
+#singing-count-label {
   margin: 0;
   font-size: 0.8rem;
 }
 .filter-fields select {
   margin: 0;
   font-size: 0.85rem;
+}
+.singing-count-range {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.35rem;
+}
+.singing-count-range input {
+  min-width: 0;
+  margin: 0;
 }
 .list-filter-summary {
   margin-inline-start: 0.5rem;
